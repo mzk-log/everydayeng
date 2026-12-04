@@ -278,7 +278,7 @@ function applyStudyItemsToApp(items, options) {
   }
   syncDailyStudyStatsDisplay();
   lastEffectiveVisibleCategoriesKey = getEffectiveVisibleCategoriesKey();
-  // カテゴリ一覧が揃ったあとで端末音声状況を再集計（起動直後のタイトル 0 誤表示防止）
+  // カテゴリ一覧が揃ったあとでセット完成マトリクスを再集計（起動直後の 0 誤表示防止）
   if (typeof refreshAudioIdbStats === 'function') {
     refreshAudioIdbStats();
   }
@@ -918,23 +918,40 @@ function showVisibleCategoriesError(message) {
 }
 
 /**
- * 表示カテゴリ1行の音声状況 HTML（準備 k/m）
+ * 表示カテゴリ1行の音声状況 HTML（カテゴリ内 IdB／Drive）
  * @param {{ready: number, target: number, prepReady?: number, prepTarget?: number, setComplete?: boolean, titleReady: boolean|null, checking: boolean}|null|undefined} progress
+ * @param {string|number} [categoryNo]
  * @returns {string}
  */
-function formatVisibleCategoryAudioStatusHtml(progress) {
-  if (!progress || !audioStock.idbInventoryReady) {
-    return '<span class="is-wait">準備 確認中</span>';
+function formatVisibleCategoryAudioStatusHtml(progress, categoryNo) {
+  var idbHtml;
+  if (!progress || !audioStock.idbInventoryReady || progress.checking) {
+    idbHtml = '<span class="is-wait">IdB 確認中</span>';
+  } else {
+    var ready = progress.prepReady != null ? progress.prepReady : progress.ready;
+    var target = progress.prepTarget != null ? progress.prepTarget : progress.target;
+    var complete = progress.setComplete === true ||
+      (target > 0 && ready >= target);
+    var kind = complete ? 'is-ok' : 'is-lack';
+    idbHtml = '<span class="' + kind + '">IdB ' + (ready || 0) + '/' + (target || 0) + '</span>';
   }
-  if (progress.checking) {
-    return '<span class="is-wait">準備 確認中</span>';
+  var driveHtml;
+  var cat = (categoryNo != null && typeof findCategoryByNo === 'function')
+    ? findCategoryByNo(categoryNo)
+    : null;
+  var drive = (typeof getCategoryDrivePrepProgressCounts_ === 'function')
+    ? getCategoryDrivePrepProgressCounts_(cat || { no: categoryNo })
+    : null;
+  if (!drive || drive.disabled) {
+    driveHtml = '<span class="is-lack">Drive —/—</span>';
+  } else if (drive.checking) {
+    driveHtml = '<span class="is-wait">Drive 確認中</span>';
+  } else {
+    var dKind = drive.setComplete ? 'is-ok' : 'is-lack';
+    driveHtml = '<span class="' + dKind + '">Drive ' +
+      (drive.ready || 0) + '/' + (drive.target || 0) + '</span>';
   }
-  var ready = progress.prepReady != null ? progress.prepReady : progress.ready;
-  var target = progress.prepTarget != null ? progress.prepTarget : progress.target;
-  var complete = progress.setComplete === true ||
-    (target > 0 && ready >= target);
-  var kind = complete ? 'is-ok' : 'is-lack';
-  return '<span class="' + kind + '">準備 ' + (ready || 0) + '/' + (target || 0) + '</span>';
+  return '<span class="vc-cat-progress">カテゴリ内 ' + idbHtml + '　' + driveHtml + '</span>';
 }
 
 /**
@@ -953,7 +970,7 @@ function syncVisibleCategoryRowIdbState(input, idbEl, catNo, progress) {
   if (progress && progress.checking) {
     incomplete = false;
   }
-  idbEl.innerHTML = formatVisibleCategoryAudioStatusHtml(progress);
+  idbEl.innerHTML = formatVisibleCategoryAudioStatusHtml(progress, catNo);
   var label = input && (input.closest ? input.closest('label') : input.parentNode);
   if (label && label.classList) {
     label.classList.toggle('is-idb-incomplete', incomplete);
@@ -1124,7 +1141,7 @@ function renderVisibleCategoriesChecklist() {
     var idb = document.createElement('span');
     idb.className = 'visible-categories-check-idb';
     idb.setAttribute('data-category-no', catNo);
-    idb.innerHTML = formatVisibleCategoryAudioStatusHtml(progress);
+    idb.innerHTML = formatVisibleCategoryAudioStatusHtml(progress, catNo);
     text.appendChild(main);
     text.appendChild(idb);
     label.appendChild(input);
@@ -1630,7 +1647,7 @@ function isCategoryHomeTitleAudioLack_(cat) {
  * 括弧内は Category_Order（無ければ Category_No）
  * @param {Object} cat
  * @param {{withAudioDlLack?: boolean, breakAfterColon?: boolean}} [options]
- *   HOME用。不足時末尾に「準備中 k/m」／「：」直後で改行
+ *   HOME用。不足時末尾に「カテゴリ内 k/m」／「：」直後で改行
  * @returns {string}
  */
 function formatCategoryOptionText(cat, options) {
@@ -1669,9 +1686,9 @@ function formatCategoryOptionText(cat, options) {
       ? getCategoryPrepProgressCounts_(cat)
       : null;
     if (prep && prep.target > 0) {
-      displayText += '　準備中 ' + prep.ready + '/' + prep.target;
+      displayText += '　カテゴリ内 ' + prep.ready + '/' + prep.target;
     } else {
-      displayText += '　準備中';
+      displayText += '　カテゴリ内';
     }
   }
   return displayText;

@@ -648,31 +648,11 @@ function formatScopeReadyTotal_(scope, ready, total) {
 }
 
 /**
- * ハンバーガー「表示カテゴリ」カードの件数をヘッダー学習対象と同趣旨で更新
+ * ハンバーガー「音声・表示カテゴリ」要約（セット完成マトリクス）を同期
  */
 function syncVisibleCategoriesMenuStats() {
-  var catEl = dom.visibleCategoriesMenuCatValue;
-  var qEl = dom.visibleCategoriesMenuQValue;
-  if (!catEl && !qEl) {
-    return;
-  }
-  var totalCategories = getTotalSheetCategoryCount();
-  var totalQuestions = getTotalSheetQuestionCount();
-  var visibleStats = getVisibleCategoriesStats();
-  var readyStats = getAudioReadyScopeStats();
-  if (catEl) {
-    catEl.textContent = formatScopeReadyTotal_(
-      visibleStats.categoryCount,
-      readyStats.categoryCount,
-      totalCategories
-    );
-  }
-  if (qEl) {
-    qEl.textContent = formatScopeReadyTotal_(
-      visibleStats.questionCount,
-      readyStats.questionCount,
-      totalQuestions
-    );
+  if (typeof syncAudioStockStatusUi === 'function') {
+    syncAudioStockStatusUi();
   }
 }
 

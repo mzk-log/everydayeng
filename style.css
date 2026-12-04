@@ -370,7 +370,7 @@
   color: #c62828;
 }
 
-/* 表示カテゴリ／端末音声：メニュー先頭のコンパクトカード */
+/* 音声・表示カテゴリ：メニュー先頭のセット完成マトリクス */
 .menu-cards {
   padding: 8px 12px 6px;
   display: flex;
@@ -449,14 +449,12 @@
   line-height: 1;
 }
 
-.vc-entry-metrics,
-.audio-stock-status {
+.vc-entry-metrics {
   display: flex;
   gap: 6px;
 }
 
-.metric-chip,
-.audio-stock-row {
+.metric-chip {
   flex: 1;
   min-width: 0;
   background: rgba(255, 255, 255, 0.85);
@@ -470,8 +468,7 @@
   gap: 6px;
 }
 
-.metric-chip-label,
-.audio-stock-row-label {
+.metric-chip-label {
   font-size: 12px;
   font-weight: 400;
   color: #6b7c90;
@@ -488,14 +485,44 @@
   color: #1b7a3d;
 }
 
-.audio-stock-block {
-  background: #f6f7f9;
-  border: 1px solid #e6e9ee;
+.set-complete-matrix {
+  display: grid;
+  gap: 4px;
+  margin-top: 2px;
 }
 
-.audio-stock-row {
-  background: #fff;
-  border-color: #eceff3;
+.set-complete-matrix-head,
+.set-complete-matrix-row {
+  display: grid;
+  grid-template-columns: 2.6em 1fr 1fr;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.set-complete-matrix-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7c90;
+  text-align: right;
+}
+
+.set-complete-matrix-head span:first-child {
+  text-align: left;
+}
+
+.set-complete-matrix-label {
+  font-size: 12px;
+  font-weight: 400;
+  color: #6b7c90;
+  line-height: 1.3;
+}
+
+.set-complete-matrix-row .audio-stock-value {
+  text-align: right;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(120, 150, 190, 0.2);
+  border-radius: 6px;
+  padding: 3px 6px;
 }
 
 .audio-stock-value.is-ok,
@@ -506,14 +533,6 @@
 .audio-stock-value.is-lack,
 .audio-stock-value.is-wait {
   color: #c62828;
-}
-
-.audio-stock-hint {
-  margin: 8px 0 0;
-  padding: 0 2px;
-  font-size: 11px;
-  line-height: 1.45;
-  color: #666;
 }
 
 /* 通信ログ：ラベル＋ON/OFFピル（文字中央） */

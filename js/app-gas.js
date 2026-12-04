@@ -265,6 +265,13 @@ function formatLoadDiagLine(slot, options) {
     var prepR = stock.prepReady != null ? stock.prepReady : stock.titleReady;
     var prepT = stock.prepTarget != null ? stock.prepTarget : stock.titleTarget;
     parts.push('Prep ' + prepR + '/' + prepT);
+    if (stock.allIdbReady != null && stock.allIdbTarget != null) {
+      parts.push('AllIdB ' + stock.allIdbReady + '/' + stock.allIdbTarget);
+    }
+    if (!stock.driveDisabled && stock.driveAllReady != null && stock.driveAllTarget != null &&
+        !stock.driveChecking) {
+      parts.push('SetDrv ' + stock.driveAllReady + '/' + stock.driveAllTarget);
+    }
     parts.push(
       Math.max(0, Math.round(audioStock.idbBytes / (1024 * 1024))) + '/' +
       Math.round(MAX_AUDIO_IDB_BYTES / (1024 * 1024)) + 'MB'

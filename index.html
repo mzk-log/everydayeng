@@ -7,7 +7,7 @@
   <!-- フロント版チェック：version.json（GAS経由）と不一致なら index.html?v=版 へ1回だけ置換 -->
   <script>
   (function () {
-    var FRONT_VERSION = '202612041214';
+    var FRONT_VERSION = '202612041736';
     window.APP_FRONT_VERSION = FRONT_VERSION;
     // app.js の WEB_APP_URL（PRD）と同一に保つ
     var WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxTBkXrUOsYjzb1xERU-GXe5g8w9f0lxqOyxn6P8-VC9zNDMtjmTXOKRH_lBnRra3Kzcw/exec';
@@ -51,7 +51,7 @@
       });
   })();
   </script>
-  <link rel="stylesheet" href="style.css?v=202612041214">
+  <link rel="stylesheet" href="style.css?v=202612041736">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -80,30 +80,27 @@
       </div>
       <div class="side-menu-body">
         <div class="menu-cards">
-          <div class="audio-stock-block" id="audioStockStatus" aria-live="polite" aria-label="端末音声">
-            <p class="audio-stock-heading">端末音声</p>
-            <div class="audio-stock-status">
-              <div class="audio-stock-row">
-                <span class="audio-stock-row-label">準備</span>
-                <strong id="audioStockTitleValue" class="audio-stock-value is-wait">確認中</strong>
-              </div>
-            </div>
-            <p class="audio-stock-hint" id="audioStockHint" style="display: none;" aria-live="polite"></p>
-          </div>
           <div class="side-menu-item-container" id="visibleCategoriesItemContainer">
-            <button class="vc-entry" type="button" id="visibleCategoriesButton" aria-haspopup="dialog" aria-label="表示カテゴリを開く">
+            <button class="vc-entry" type="button" id="visibleCategoriesButton" aria-haspopup="dialog" aria-label="音声・表示カテゴリを開く" aria-live="polite">
               <div class="vc-entry-top">
-                <span>表示カテゴリ</span>
+                <span>音声・表示カテゴリ</span>
                 <span class="vc-entry-arrow" aria-hidden="true">›</span>
               </div>
-              <div class="vc-entry-metrics">
-                <div class="metric-chip">
-                  <span class="metric-chip-label">カテゴリ</span>
-                  <span class="metric-chip-value" id="visibleCategoriesMenuCatValue">-/-</span>
+              <div class="set-complete-matrix" id="audioSetCompleteMatrix" aria-label="セット完成">
+                <div class="set-complete-matrix-head" aria-hidden="true">
+                  <span></span>
+                  <span>IdB</span>
+                  <span>Drive</span>
                 </div>
-                <div class="metric-chip">
-                  <span class="metric-chip-label">問題</span>
-                  <span class="metric-chip-value" id="visibleCategoriesMenuQValue">-/-</span>
+                <div class="set-complete-matrix-row">
+                  <span class="set-complete-matrix-label">希望</span>
+                  <strong id="setCompletePrefIdb" class="audio-stock-value is-wait">確認中</strong>
+                  <strong id="setCompletePrefDrive" class="audio-stock-value is-wait">確認中</strong>
+                </div>
+                <div class="set-complete-matrix-row">
+                  <span class="set-complete-matrix-label">全体</span>
+                  <strong id="setCompleteAllIdb" class="audio-stock-value is-wait">確認中</strong>
+                  <strong id="setCompleteAllDrive" class="audio-stock-value is-wait">確認中</strong>
                 </div>
               </div>
             </button>
@@ -753,37 +750,37 @@
     </div>
   </div>
 
-  <script src="js/app-state.js?v=202612041214"></script>
-  <script src="js/app-gas.js?v=202612041214"></script>
-  <script src="js/app-auth.js?v=202612041214"></script>
-  <script src="js/app-settings.js?v=202612041214"></script>
-  <script src="js/app-question.js?v=202612041214"></script>
-  <script src="js/app-practice.js?v=202612041214"></script>
-  <script src="js/app-learning.js?v=202612041214"></script>
-  <script src="js/audio-timestretch.js?v=202612041214"></script>
-  <script src="js/app-audio.js?v=202612041214"></script>
-  <script src="js/app-nav.js?v=202612041214"></script>
-  <script src="js/app-modal.js?v=202612041214"></script>
-  <script src="js/app-update.js?v=202612041214"></script>
-  <script src="js/app-boot.js?v=202612041214"></script>
-  <script src="js/app-category.js?v=202612041214"></script>
-  <script src="js/app-cycle.js?v=202612041214"></script>
-  <script src="js/app-events.js?v=202612041214"></script>
-  <script src="js/app-menu.js?v=202612041214"></script>
-  <script src="js/app-session.js?v=202612041214"></script>
-  <script src="js/app-add-study.js?v=202612041214"></script>
-  <script src="js/app-sort.js?v=202612041214"></script>
-  <script src="js/app-study-load.js?v=202612041214"></script>
-  <script src="js/app-mode-page.js?v=202612041214"></script>
-  <script src="js/app-background.js?v=202612041214"></script>
-  <script src="js/app-error.js?v=202612041214"></script>
-  <script src="js/app-list.js?v=202612041214"></script>
-  <script src="js/app-list-nav.js?v=202612041214"></script>
-  <script src="js/app-field-edit.js?v=202612041214"></script>
-  <script src="js/app-format.js?v=202612041214"></script>
-  <script src="js/app-image.js?v=202612041214"></script>
-  <script src="js/app-sheet.js?v=202612041214"></script>
-  <script src="js/app-gesture.js?v=202612041214"></script>
+  <script src="js/app-state.js?v=202612041736"></script>
+  <script src="js/app-gas.js?v=202612041736"></script>
+  <script src="js/app-auth.js?v=202612041736"></script>
+  <script src="js/app-settings.js?v=202612041736"></script>
+  <script src="js/app-question.js?v=202612041736"></script>
+  <script src="js/app-practice.js?v=202612041736"></script>
+  <script src="js/app-learning.js?v=202612041736"></script>
+  <script src="js/audio-timestretch.js?v=202612041736"></script>
+  <script src="js/app-audio.js?v=202612041736"></script>
+  <script src="js/app-nav.js?v=202612041736"></script>
+  <script src="js/app-modal.js?v=202612041736"></script>
+  <script src="js/app-update.js?v=202612041736"></script>
+  <script src="js/app-boot.js?v=202612041736"></script>
+  <script src="js/app-category.js?v=202612041736"></script>
+  <script src="js/app-cycle.js?v=202612041736"></script>
+  <script src="js/app-events.js?v=202612041736"></script>
+  <script src="js/app-menu.js?v=202612041736"></script>
+  <script src="js/app-session.js?v=202612041736"></script>
+  <script src="js/app-add-study.js?v=202612041736"></script>
+  <script src="js/app-sort.js?v=202612041736"></script>
+  <script src="js/app-study-load.js?v=202612041736"></script>
+  <script src="js/app-mode-page.js?v=202612041736"></script>
+  <script src="js/app-background.js?v=202612041736"></script>
+  <script src="js/app-error.js?v=202612041736"></script>
+  <script src="js/app-list.js?v=202612041736"></script>
+  <script src="js/app-list-nav.js?v=202612041736"></script>
+  <script src="js/app-field-edit.js?v=202612041736"></script>
+  <script src="js/app-format.js?v=202612041736"></script>
+  <script src="js/app-image.js?v=202612041736"></script>
+  <script src="js/app-sheet.js?v=202612041736"></script>
+  <script src="js/app-gesture.js?v=202612041736"></script>
 </body>
 </html>
 

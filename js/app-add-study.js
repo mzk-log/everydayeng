@@ -31,7 +31,7 @@ function syncAddStudyItemAudioStatusUi() {
   }
   var progress = buildCategoryIdbProgressMap()[categoryNo];
   if (typeof formatVisibleCategoryAudioStatusHtml === 'function') {
-    el.innerHTML = formatVisibleCategoryAudioStatusHtml(progress);
+    el.innerHTML = formatVisibleCategoryAudioStatusHtml(progress, categoryNo);
   } else {
     el.textContent = '';
   }
@@ -732,7 +732,7 @@ function addStudyCategoryOptionLabel_(cat) {
 }
 
 /**
- * 追加・編集のカテゴリ選択肢用ラベル（準備 k/m）
+ * 追加・編集のカテゴリ選択肢用ラベル（カテゴリ内 k/m）
  * @param {Object} cat
  * @param {{ready?: number, target?: number, setComplete?: boolean, titleReady?: boolean|null}|null|undefined} progress
  * @returns {{text: string, color: string}}
@@ -750,7 +750,7 @@ function formatAddStudyCategoryOptionWithQa_(cat, progress) {
   var complete = (progress && progress.setComplete === true) ||
     (target > 0 && ready >= target);
   return {
-    text: base + '　準備 ' + ready + '/' + target,
+    text: base + '　カテゴリ内 ' + ready + '/' + target,
     color: complete ? '#2e7d32' : '#c62828'
   };
 }

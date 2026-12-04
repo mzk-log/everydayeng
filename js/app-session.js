@@ -148,6 +148,9 @@ function toggleAudioDownloadEnabled() {
   audioDownloadEnabled = !audioDownloadEnabled;
   updateAudioDownloadMenuLock();
   if (!isAudioDownloadEnabled()) {
+    if (typeof clearDriveAudioCoverageState_ === 'function') {
+      clearDriveAudioCoverageState_();
+    }
     if (typeof abortRunningAudioPrefetch === 'function') {
       abortRunningAudioPrefetch();
     }

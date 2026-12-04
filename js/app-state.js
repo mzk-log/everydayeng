@@ -321,7 +321,9 @@ var audioStock = {
   titleReady: 0, // カテゴリ案内（タイトル）揃い
   titleTarget: 0,
   driveReady: null,
-  driveTarget: null
+  driveTarget: null,
+  driveCategorySets: null, // { [categoryNo]: { ready, target, complete, guideReady } }
+  driveSetsInventoryReady: false
 };
 var sfxStock = {
   ready: 0,
@@ -524,8 +526,11 @@ var dom = {
   visibleCategoriesCount: document.getElementById('visibleCategoriesCount'),
   visibleCategoriesError: document.getElementById('visibleCategoriesError'),
   visibleCategoriesItemContainer: document.getElementById('visibleCategoriesItemContainer'),
-  visibleCategoriesMenuCatValue: document.getElementById('visibleCategoriesMenuCatValue'),
-  visibleCategoriesMenuQValue: document.getElementById('visibleCategoriesMenuQValue'),
+  setCompletePrefIdb: document.getElementById('setCompletePrefIdb'),
+  setCompletePrefDrive: document.getElementById('setCompletePrefDrive'),
+  setCompleteAllIdb: document.getElementById('setCompleteAllIdb'),
+  setCompleteAllDrive: document.getElementById('setCompleteAllDrive'),
+  audioSetCompleteMatrix: document.getElementById('audioSetCompleteMatrix'),
   visibleCategoriesOverlay: document.getElementById('visibleCategoriesOverlay'),
   visibleCategoriesSaveButton: document.getElementById('visibleCategoriesSaveButton'),
   visibleCategoriesSelectAllButton: document.getElementById('visibleCategoriesSelectAllButton'),
@@ -594,9 +599,6 @@ var dom = {
   loadDiagMenuItemContainer: document.getElementById('loadDiagMenuItemContainer'),
   loadDiagMenuButton: document.getElementById('loadDiagMenuButton'),
   loadDiagMenuButtonText: document.getElementById('loadDiagMenuButtonText'),
-  audioStockStatus: document.getElementById('audioStockStatus'),
-  audioStockTitleValue: document.getElementById('audioStockTitleValue'),
-  audioStockHint: document.getElementById('audioStockHint'),
   audioStockSfxValue: document.getElementById('audioStockSfxValue'),
   navAnswerPlayLabel: document.querySelector('#navAnswerPlaySlot .nav-answer-play-label'),
   addStudyItemAudioStatus: document.getElementById('addStudyItemAudioStatus')

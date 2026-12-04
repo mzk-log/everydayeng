@@ -3082,8 +3082,8 @@ function buildCategoryAudioStatusMap() {
 }
 
 /**
- * 全体の準備／互換サマリ（メニュー用。日常表示は prep n/m）
- * @returns {{titleReady: number, titleTarget: number, itemReady: number, itemTarget: number, prepReady: number, prepTarget: number, sfxReady: number, sfxTarget: number, idbChecking: boolean, sfxChecking: boolean}}
+ * セット完成サマリ（メニュー用。希望／全体 × IdB／Drive）
+ * @returns {{titleReady: number, titleTarget: number, itemReady: number, itemTarget: number, prepReady: number, prepTarget: number, allIdbReady: number, allIdbTarget: number, drivePrefReady: number, drivePrefTarget: number, driveAllReady: number, driveAllTarget: number, sfxReady: number, sfxTarget: number, idbChecking: boolean, driveChecking: boolean, driveDisabled: boolean, sfxChecking: boolean}}
  */
 function getAudioStockStatusSummary() {
   var map = buildCategoryAudioStatusMap();
@@ -3093,6 +3093,16 @@ function getAudioStockStatusSummary() {
   var itemTarget = 0;
   var prepReady = 0;
   var prepTarget = 0;
+  var allIdbReady = 0;
+  var allIdbTarget = 0;
+  var drivePrefReady = 0;
+  var drivePrefTarget = 0;
+  var driveAllReady = 0;
+  var driveAllTarget = 0;
+  var dlOn = typeof isAudioDownloadEnabled === 'function' && isAudioDownloadEnabled();
+  var driveDisabled = !dlOn;
+  var driveChecking = dlOn && !audioStock.driveSetsInventoryReady;
+  var driveMap = audioStock.driveCategorySets || {};
   var keys = Object.keys(map);
   var i;
   for (i = 0; i < keys.length; i++) {
@@ -3106,10 +3116,28 @@ function getAudioStockStatusSummary() {
       if (row.titleReady === true) {
         titleReady += 1;
       }
+    }
+    allIdbTarget += 1;
+    if (row.setComplete) {
+      allIdbReady += 1;
+    }
+    if (inPref) {
+      prepTarget += 1;
+      if (row.setComplete) {
+        prepReady += 1;
+      }
+    }
+    if (!driveDisabled) {
+      driveAllTarget += 1;
+      var dRow = driveMap[String(keys[i])];
+      var dComplete = !!(dRow && dRow.complete);
+      if (dComplete) {
+        driveAllReady += 1;
+      }
       if (inPref) {
-        prepTarget += 1;
-        if (row.setComplete) {
-          prepReady += 1;
+        drivePrefTarget += 1;
+        if (dComplete) {
+          drivePrefReady += 1;
         }
       }
     }
@@ -3127,11 +3155,44 @@ function getAudioStockStatusSummary() {
     itemTarget: itemTarget,
     prepReady: prepReady,
     prepTarget: prepTarget,
+    allIdbReady: allIdbReady,
+    allIdbTarget: allIdbTarget,
+    drivePrefReady: drivePrefReady,
+    drivePrefTarget: drivePrefTarget,
+    driveAllReady: driveAllReady,
+    driveAllTarget: driveAllTarget,
     sfxReady: sfxStock.ready || 0,
     sfxTarget: sfxStock.target || 8,
     idbChecking: !audioStock.idbInventoryReady,
+    driveChecking: driveChecking,
+    driveDisabled: driveDisabled,
     sfxChecking: !sfxStock.inventoryReady
   };
+}
+
+/**
+ * セット完成セルの表示を更新
+ * @param {HTMLElement|null} el
+ * @param {string} text
+ * @param {'ok'|'lack'|'wait'} kind
+ */
+function setAudioStockMatrixCell_(el, text, kind) {
+  if (!el) {
+    return;
+  }
+  el.textContent = text;
+  el.classList.remove('is-ok', 'is-lack', 'is-wait');
+  el.classList.add(kind === 'ok' ? 'is-ok' : (kind === 'wait' ? 'is-wait' : 'is-lack'));
+}
+
+/**
+ * n/m セルの色種
+ * @param {number} ready
+ * @param {number} target
+ * @returns {'ok'|'lack'}
+ */
+function audioStockRatioKind_(ready, target) {
+  return ready >= target && target > 0 ? 'ok' : 'lack';
 }
 
 /**
@@ -3139,47 +3200,38 @@ function getAudioStockStatusSummary() {
  */
 function syncAudioStockStatusUi() {
   var summary = getAudioStockStatusSummary();
-  function setVal(el, text, kind) {
-    if (!el) {
-      return;
-    }
-    el.textContent = text;
-    el.classList.remove('is-ok', 'is-lack', 'is-wait');
-    el.classList.add(kind === 'ok' ? 'is-ok' : (kind === 'wait' ? 'is-wait' : 'is-lack'));
-  }
   if (summary.idbChecking) {
-    setVal(dom.audioStockTitleValue, '確認中', 'wait');
+    setAudioStockMatrixCell_(dom.setCompletePrefIdb, '確認中', 'wait');
+    setAudioStockMatrixCell_(dom.setCompleteAllIdb, '確認中', 'wait');
   } else {
-    setVal(
-      dom.audioStockTitleValue,
+    setAudioStockMatrixCell_(
+      dom.setCompletePrefIdb,
       summary.prepReady + '/' + summary.prepTarget,
-      summary.prepReady >= summary.prepTarget && summary.prepTarget > 0 ? 'ok' : 'lack'
+      audioStockRatioKind_(summary.prepReady, summary.prepTarget)
+    );
+    setAudioStockMatrixCell_(
+      dom.setCompleteAllIdb,
+      summary.allIdbReady + '/' + summary.allIdbTarget,
+      audioStockRatioKind_(summary.allIdbReady, summary.allIdbTarget)
     );
   }
-  var hintEl = dom.audioStockHint;
-  if (hintEl) {
-    var hint = '';
-    var dlOn = typeof isAudioDownloadEnabled === 'function' && isAudioDownloadEnabled();
-    var idbIncomplete = !summary.idbChecking &&
-      summary.prepTarget > 0 &&
-      summary.prepReady < summary.prepTarget;
-    if (!dlOn) {
-      hint = '端末のみ表示。ネット取得・先読みは音声DLをON';
-    } else if (audioPrefetch.stopped) {
-      hint = '先読み停止中。音声DLを一度OFF→ON、または再読込';
-    } else if (idbIncomplete) {
-      var driveReady = audioStock.driveReady != null ? Number(audioStock.driveReady) : null;
-      var driveTarget = audioStock.driveTarget != null ? Number(audioStock.driveTarget) : null;
-      if (driveTarget != null && driveTarget > 0 && driveReady != null && driveReady < driveTarget) {
-        hint = 'Drive準備中（夜間TTS後に進みます）。先読みはDriveがある分だけコピー';
-      } else if (driveTarget != null && driveTarget > 0 && driveReady >= driveTarget) {
-        hint = '端末へコピー中…';
-      } else {
-        hint = '不足分はDriveにあればコピー。無ければ夜間生成待ち';
-      }
-    }
-    hintEl.textContent = hint;
-    hintEl.style.display = hint ? '' : 'none';
+  if (summary.driveDisabled) {
+    setAudioStockMatrixCell_(dom.setCompletePrefDrive, '—/—', 'lack');
+    setAudioStockMatrixCell_(dom.setCompleteAllDrive, '—/—', 'lack');
+  } else if (summary.driveChecking) {
+    setAudioStockMatrixCell_(dom.setCompletePrefDrive, '確認中', 'wait');
+    setAudioStockMatrixCell_(dom.setCompleteAllDrive, '確認中', 'wait');
+  } else {
+    setAudioStockMatrixCell_(
+      dom.setCompletePrefDrive,
+      summary.drivePrefReady + '/' + summary.drivePrefTarget,
+      audioStockRatioKind_(summary.drivePrefReady, summary.drivePrefTarget)
+    );
+    setAudioStockMatrixCell_(
+      dom.setCompleteAllDrive,
+      summary.driveAllReady + '/' + summary.driveAllTarget,
+      audioStockRatioKind_(summary.driveAllReady, summary.driveAllTarget)
+    );
   }
   // 効果音の内部集計は継続するが、メニューには出さない
   if (typeof updateVisibleCategoriesIdbLabels === 'function') {
@@ -3194,6 +3246,55 @@ function syncAudioStockStatusUi() {
   if (typeof refreshLearningIdbStatusUi === 'function') {
     refreshLearningIdbStatusUi();
   }
+}
+
+/**
+ * カテゴリの Drive 側セット進捗（終了案内は Drive 無しのためセット判定に含めない）
+ * @param {Object} cat
+ * @returns {{ready: number, target: number, setComplete: boolean, checking: boolean, disabled: boolean}}
+ */
+function getCategoryDrivePrepProgressCounts_(cat) {
+  var dlOn = typeof isAudioDownloadEnabled === 'function' && isAudioDownloadEnabled();
+  if (!dlOn) {
+    return { ready: 0, target: 0, setComplete: false, checking: false, disabled: true };
+  }
+  if (!audioStock.driveSetsInventoryReady) {
+    return { ready: 0, target: 0, setComplete: false, checking: true, disabled: false };
+  }
+  if (!cat || cat.no == null) {
+    return { ready: 0, target: 0, setComplete: false, checking: false, disabled: false };
+  }
+  var row = (audioStock.driveCategorySets || {})[String(cat.no)];
+  if (!row) {
+    var items = typeof getCategoryStudyItemsSorted_ === 'function'
+      ? getCategoryStudyItemsSorted_(cat.no)
+      : [];
+    var target = items.length;
+    return {
+      ready: 0,
+      target: target,
+      setComplete: target <= 0,
+      checking: false,
+      disabled: false
+    };
+  }
+  return {
+    ready: Number(row.ready) || 0,
+    target: Number(row.target) || 0,
+    setComplete: !!row.complete,
+    checking: false,
+    disabled: false
+  };
+}
+
+/**
+ * Drive セット集計をクリア（音声DL OFF 時）
+ */
+function clearDriveAudioCoverageState_() {
+  audioStock.driveReady = null;
+  audioStock.driveTarget = null;
+  audioStock.driveCategorySets = null;
+  audioStock.driveSetsInventoryReady = false;
 }
 
 /**
@@ -5347,6 +5448,10 @@ function ensureStudyItemFieldAudio_(job, signal, generation, done) {
 
 function fetchDriveAudioCoverage() {
   if (!isAudioDownloadEnabled()) {
+    clearDriveAudioCoverageState_();
+    if (typeof syncAudioStockStatusUi === 'function') {
+      syncAudioStockStatusUi();
+    }
     return;
   }
   if (!googleAuth.email || !hasUsableAuth()) {
@@ -5380,6 +5485,10 @@ function fetchDriveAudioCoverage() {
       if (data && data.success) {
         audioStock.driveTarget = Number(data.target) || 0;
         audioStock.driveReady = Number(data.ready) || 0;
+        audioStock.driveCategorySets = (data.categorySets && typeof data.categorySets === 'object')
+          ? data.categorySets
+          : {};
+        audioStock.driveSetsInventoryReady = true;
         refreshLoadDiagUi();
         if (typeof syncAudioStockStatusUi === 'function') {
           syncAudioStockStatusUi();
