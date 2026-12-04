@@ -188,7 +188,10 @@ function applyStudyItemsToApp(items, options) {
     : ((select && select.value) || (categoryCatalog.no != null ? String(categoryCatalog.no) : ''));
   if (select) {
     var valueToRestore = preserveValue || '';
-    if (valueToRestore && !isCategoryNoVisible(valueToRestore)) {
+    var keepStartupSelection = !!options.isBoot &&
+      typeof isStartupCategorySelectable_ === 'function' &&
+      isStartupCategorySelectable_(valueToRestore);
+    if (valueToRestore && !isCategoryNoVisible(valueToRestore) && !keepStartupSelection) {
       valueToRestore = '';
       if (!skipLearningArrays && !isDurationQuestionMethod() && !isLastDateQuestionMethod()) {
         categoryCatalog.no = null;
@@ -557,6 +560,9 @@ function resolveStartupCategoryNo() {
   } catch (e) {
     saved = '';
   }
+  if (saved && isStartupCategorySelectable_(saved)) {
+    return String(saved);
+  }
   if (saved && isCategoryNoVisible(saved)) {
     var savedCat = findCategoryByNo(saved);
     if (savedCat && !isEndCategory(savedCat)) {
@@ -568,6 +574,26 @@ function resolveStartupCategoryNo() {
     return '';
   }
   return String(visible[0].no);
+}
+
+/**
+ * 起動時に候補として保持できるカテゴリか
+ * @param {string|number} no
+ * @returns {boolean}
+ */
+function isStartupCategorySelectable_(no) {
+  if (no == null || no === '') {
+    return false;
+  }
+  var cat = findCategoryByNo(no);
+  if (!cat || isEndCategory(cat)) {
+    return false;
+  }
+  if (typeof isCategoryNoInVisiblePreference === 'function' &&
+      !isCategoryNoInVisiblePreference(no)) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -781,6 +807,10 @@ function isCategoryNoVisible(no) {
     return false;
   }
   if (typeof isAudioDownloadEnabled === 'function' && !isAudioDownloadEnabled()) {
+    // OFF起動直後はIdB棚卸し前の一時判定で未選択化しない
+    if (!audioStock || !audioStock.idbInventoryReady) {
+      return true;
+    }
     if (typeof isCategoryLocalSetReadyForOffMode_ === 'function') {
       return isCategoryLocalSetReadyForOffMode_(no);
     }
@@ -1029,12 +1059,13 @@ function refreshVisibleCategoriesRuntimeUi() {
     var select = dom.categorySelect;
     var previousValue = select ? select.value : '';
     var stillVisible = previousValue && isCategoryNoVisible(previousValue);
+    var startupFallbackNo = (!previousValue || !stillVisible) ? resolveStartupCategoryNo() : '';
 
     if (select) {
-      populateCategorySelectOptions(select, stillVisible ? previousValue : '');
+      populateCategorySelectOptions(select, stillVisible ? previousValue : startupFallbackNo);
     }
 
-    if (previousValue && !stillVisible) {
+    if ((previousValue && !stillVisible) || (!previousValue && startupFallbackNo)) {
       categoryCatalog.no = null;
       categoryCatalog.items = [];
       questionList.selected = [];
@@ -1042,7 +1073,7 @@ function refreshVisibleCategoriesRuntimeUi() {
       hideCategoryLoadingSpinner();
       if (!isDurationQuestionMethod() && !isLastDateQuestionMethod() &&
           !(typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod())) {
-        var fallbackNo = resolveStartupCategoryNo();
+        var fallbackNo = startupFallbackNo || resolveStartupCategoryNo();
         if (fallbackNo && select) {
           categoryCatalog.no = fallbackNo;
           populateCategorySelectOptions(select, fallbackNo);
