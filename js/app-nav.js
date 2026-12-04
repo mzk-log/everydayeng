@@ -631,9 +631,9 @@ function shouldShowCompletionStartButton() {
     return false;
   }
   if (String(categoryCatalog.no) === String(studyEnd.categoryNo)) {
-    // 表示カテゴリが1件だけの周回：初回 Next 後は同じカテゴリで Start
-    if (studyEnd.browseStarted && typeof countSelectableCategories === 'function' &&
-        countSelectableCategories() <= 1) {
+    // 完了直後（browse 未開始）＋未選択 → Next。選択あり → Start（今回分の選択学習）
+    // 閲覧開始後（中央 Next／<<>>／Category で移動済み）→ 完了カテゴリに << で戻っても Start
+    if (studyEnd.browseStarted) {
       return true;
     }
     return questionList.selected.length > 0;
