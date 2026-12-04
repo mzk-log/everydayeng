@@ -596,7 +596,6 @@ var dom = {
   loadDiagMenuButtonText: document.getElementById('loadDiagMenuButtonText'),
   audioStockStatus: document.getElementById('audioStockStatus'),
   audioStockTitleValue: document.getElementById('audioStockTitleValue'),
-  audioStockQaValue: document.getElementById('audioStockQaValue'),
   audioStockHint: document.getElementById('audioStockHint'),
   audioStockSfxValue: document.getElementById('audioStockSfxValue'),
   navAnswerPlayLabel: document.querySelector('#navAnswerPlaySlot .nav-answer-play-label'),
