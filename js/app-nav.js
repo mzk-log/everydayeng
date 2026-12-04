@@ -1692,7 +1692,8 @@ function preloadUiClickSfx() {
       ensureRetrySfxAudio(),
       ensureChargeSfxAudio(),
       ensureHomeSfxAudio(),
-      ensureWaitingSfxAudio()
+      ensureWaitingSfxAudio(),
+      ensureLostSfxAudio()
     ];
     var urls = [];
     var i;
@@ -1770,6 +1771,9 @@ function playButtonSfxAudio_(slot) {
   }
   if (slot !== uiSfx.home) {
     stopSfxSlot_(uiSfx.home);
+  }
+  if (slot !== uiSfx.lost) {
+    stopSfxSlot_(uiSfx.lost);
   }
   if (typeof stopStartPrepareWaitingSfx === 'function') {
     stopStartPrepareWaitingSfx({ immediate: true });
@@ -1874,6 +1878,35 @@ function playHomeSfx() {
 
 function ensureWaitingSfxAudio() {
   return ensureSfxSlot_('waiting', WAITING_SFX_URL);
+}
+
+function ensureLostSfxAudio() {
+  return ensureSfxSlot_('lost', LOST_SFX_URL);
+}
+
+/**
+ * 準備失敗・学習不可の効果音（n 回連続）
+ * @param {number} [times]
+ * @param {function(): void} [onDone]
+ */
+function playLostSfx(times, onDone) {
+  var n = Math.max(1, Number(times) || 1);
+  var done = typeof onDone === 'function' ? onDone : function() {};
+  var i = 0;
+  function next() {
+    if (i >= n) {
+      done();
+      return;
+    }
+    i += 1;
+    playButtonSfxAudio_(ensureLostSfxAudio());
+    if (i < n) {
+      setTimeout(next, 700);
+      return;
+    }
+    setTimeout(done, 700);
+  }
+  next();
 }
 
 /**

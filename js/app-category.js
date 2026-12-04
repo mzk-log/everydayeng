@@ -771,8 +771,8 @@ function isCategoryIdbReadyForVisible(no) {
 
 /**
  * カテゴリ番号が表示対象か（希望ON。END は常に false）。
- * 音声ダウンロード ON：IdB 未完了でも一覧に出す（Start 前準備で埋める）
- * 音声ダウンロード OFF：希望ONかつローカル揃い問題が1問以上
+ * 音声ダウンロード ON：セット未完成でも一覧に出す（Start 前準備で埋める）
+ * 音声ダウンロード OFF：希望ONかつ学習セット完成
  * @param {string|number} no
  * @returns {boolean}
  */
@@ -781,6 +781,9 @@ function isCategoryNoVisible(no) {
     return false;
   }
   if (typeof isAudioDownloadEnabled === 'function' && !isAudioDownloadEnabled()) {
+    if (typeof isCategoryLocalSetReadyForOffMode_ === 'function') {
+      return isCategoryLocalSetReadyForOffMode_(no);
+    }
     if (typeof countLocalReadyItemsInCategory === 'function') {
       return countLocalReadyItemsInCategory(no) > 0;
     }
@@ -915,31 +918,23 @@ function showVisibleCategoriesError(message) {
 }
 
 /**
- * 表示カテゴリ1行の音声状況 HTML
- * @param {{ready: number, target: number, titleReady: boolean|null, checking: boolean}|null|undefined} progress
+ * 表示カテゴリ1行の音声状況 HTML（準備 k/m）
+ * @param {{ready: number, target: number, prepReady?: number, prepTarget?: number, setComplete?: boolean, titleReady: boolean|null, checking: boolean}|null|undefined} progress
  * @returns {string}
  */
 function formatVisibleCategoryAudioStatusHtml(progress) {
   if (!progress || !audioStock.idbInventoryReady) {
-    return '<span class="is-wait">タイトル 確認中</span>　<span class="is-wait">出題・解答 確認中</span>';
+    return '<span class="is-wait">準備 確認中</span>';
   }
-  var titleHtml = '';
-  if (progress.titleReady === true) {
-    titleHtml = '<span class="is-ok">タイトル 済</span>';
-  } else if (progress.titleReady === false) {
-    titleHtml = '<span class="is-lack">タイトル 未</span>';
-  } else if (progress.checking) {
-    titleHtml = '<span class="is-wait">タイトル 確認中</span>';
+  if (progress.checking) {
+    return '<span class="is-wait">準備 確認中</span>';
   }
-  var qaKind = (progress.target > 0 && progress.ready >= progress.target) ? 'is-ok' : 'is-lack';
-  if (progress.checking && progress.target === 0) {
-    qaKind = 'is-wait';
-  }
-  var qaHtml = '<span class="' + qaKind + '">出題・解答 ' +
-    (progress.checking && !audioStock.idbInventoryReady
-      ? '確認中'
-      : ((progress.ready || 0) + '/' + (progress.target || 0))) + '</span>';
-  return titleHtml ? (titleHtml + '　' + qaHtml) : qaHtml;
+  var ready = progress.prepReady != null ? progress.prepReady : progress.ready;
+  var target = progress.prepTarget != null ? progress.prepTarget : progress.target;
+  var complete = progress.setComplete === true ||
+    (target > 0 && ready >= target);
+  var kind = complete ? 'is-ok' : 'is-lack';
+  return '<span class="' + kind + '">準備 ' + (ready || 0) + '/' + (target || 0) + '</span>';
 }
 
 /**
@@ -947,14 +942,17 @@ function formatVisibleCategoryAudioStatusHtml(progress) {
  * @param {HTMLInputElement} input
  * @param {HTMLElement} idbEl
  * @param {string} catNo
- * @param {{ready: number, target: number, titleReady: boolean|null, checking: boolean}|null|undefined} progress
+ * @param {{ready: number, target: number, prepReady?: number, prepTarget?: number, setComplete?: boolean, titleReady: boolean|null, checking: boolean}|null|undefined} progress
  */
 function syncVisibleCategoryRowIdbState(input, idbEl, catNo, progress) {
   if (!idbEl) {
     return;
   }
-  var incomplete = isCategoryIdbProgressIncomplete(progress) ||
-    (progress && progress.titleReady === false);
+  var incomplete = !(progress && progress.setComplete === true) &&
+    !!(progress && !progress.checking);
+  if (progress && progress.checking) {
+    incomplete = false;
+  }
   idbEl.innerHTML = formatVisibleCategoryAudioStatusHtml(progress);
   var label = input && (input.closest ? input.closest('label') : input.parentNode);
   if (label && label.classList) {
@@ -1068,6 +1066,10 @@ function syncVisibleCategoriesAfterIdbChange() {
   updateVisibleCategoriesIdbLabels();
   if (typeof syncAudioStockStatusUi === 'function') {
     syncAudioStockStatusUi();
+  }
+  // 括弧内の音声取得済は IdB 更新で増えるため、実効キーが同じでも再表示する
+  if (typeof updateDailyStudyStatsDisplay === 'function') {
+    updateDailyStudyStatsDisplay();
   }
   if (!isHomeScreenActive() || !categoryCatalog.ready) {
     return;
@@ -1593,7 +1595,7 @@ function hideLearningCategorySelect() {
 }
 
 /**
- * HOME Category：タイトルまたは出題・解答が IdB 未揃いか
+ * HOME Category：学習セットが未完成か
  * @param {Object|null} cat
  * @returns {boolean}
  */
@@ -1601,34 +1603,25 @@ function isCategoryHomeAudioDlLack_(cat) {
   if (!cat || cat.no == null || isEndCategory(cat)) {
     return false;
   }
-  if (!audioStock || !audioStock.idbInventoryReady ||
-      typeof buildCategoryIdbProgressMap !== 'function') {
+  if (!audioStock || !audioStock.idbInventoryReady) {
     return false;
   }
-  var progress = buildCategoryIdbProgressMap()[String(cat.no)];
-  if (!progress) {
-    return false;
+  if (typeof isCategoryLearningSetComplete === 'function') {
+    return !isCategoryLearningSetComplete(cat);
   }
-  var titleOk = progress.titleReady === true;
-  var qaOk = progress.target > 0 ? progress.ready >= progress.target : true;
-  return !(titleOk && qaOk);
+  var progress = typeof buildCategoryIdbProgressMap === 'function'
+    ? buildCategoryIdbProgressMap()[String(cat.no)]
+    : null;
+  return !!(progress && progress.setComplete !== true);
 }
 
 /**
- * HOME Category：タイトル案内が IdB 未か（閉じた表示の赤用）
+ * HOME Category：セット未完成か（閉じた表示の赤用）
  * @param {Object|null} cat
  * @returns {boolean}
  */
 function isCategoryHomeTitleAudioLack_(cat) {
-  if (!cat || cat.no == null || isEndCategory(cat)) {
-    return false;
-  }
-  if (!audioStock || !audioStock.idbInventoryReady ||
-      typeof buildCategoryIdbProgressMap !== 'function') {
-    return false;
-  }
-  var progress = buildCategoryIdbProgressMap()[String(cat.no)];
-  return !!(progress && progress.titleReady === false);
+  return isCategoryHomeAudioDlLack_(cat);
 }
 
 /**
@@ -1637,7 +1630,7 @@ function isCategoryHomeTitleAudioLack_(cat) {
  * 括弧内は Category_Order（無ければ Category_No）
  * @param {Object} cat
  * @param {{withAudioDlLack?: boolean, breakAfterColon?: boolean}} [options]
- *   HOME用。不足時末尾に「音声DL未」／「：」直後で改行
+ *   HOME用。不足時末尾に「準備中 k/m」／「：」直後で改行
  * @returns {string}
  */
 function formatCategoryOptionText(cat, options) {
@@ -1672,7 +1665,14 @@ function formatCategoryOptionText(cat, options) {
     }
   }
   if (options && options.withAudioDlLack && isCategoryHomeAudioDlLack_(cat)) {
-    displayText += '　音声DL未';
+    var prep = typeof getCategoryPrepProgressCounts_ === 'function'
+      ? getCategoryPrepProgressCounts_(cat)
+      : null;
+    if (prep && prep.target > 0) {
+      displayText += '　準備中 ' + prep.ready + '/' + prep.target;
+    } else {
+      displayText += '　準備中';
+    }
   }
   return displayText;
 }

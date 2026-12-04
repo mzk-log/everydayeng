@@ -82,9 +82,48 @@ function updateVisibleCategoriesMenuLock() {
 }
 
 /**
+ * 起動時の音声DL初期値（Wi‑Fi→ON、モバイル／判定不能→OFF）。途中の回線変化には追随しない
+ * @returns {boolean}
+ */
+function detectInitialAudioDownloadEnabled_() {
+  try {
+    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (!conn) {
+      return false;
+    }
+    var type = String(conn.type || '').toLowerCase();
+    if (type === 'wifi' || type === 'ethernet') {
+      return true;
+    }
+    if (type === 'cellular' || type === 'wimax' || type === 'bluetooth' || type === 'none') {
+      return false;
+    }
+    if (conn.saveData === true) {
+      return false;
+    }
+    // type が取れない／unknown は通信費優先で OFF
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * 起動時に一度だけ音声DLの初期ON/OFFを回線から決める
+ */
+function applyAudioDownloadDefaultOnce_() {
+  if (audioDownloadDefaultApplied) {
+    return;
+  }
+  audioDownloadDefaultApplied = true;
+  audioDownloadEnabled = detectInitialAudioDownloadEnabled_();
+}
+
+/**
  * 音声ダウンロード：ヘッダートグルを同期（切替はヘッダーのみ。HOME／学習とも操作可）
  */
 function updateAudioDownloadMenuLock() {
+  applyAudioDownloadDefaultOnce_();
   var headerToggle = dom.audioDownloadToggleButton;
   var hintTitle = '音声のDrive／TTS取得のみ。表やAnsの通信は対象外';
   var on = typeof isAudioDownloadEnabled === 'function' && isAudioDownloadEnabled();
@@ -102,6 +141,7 @@ function updateAudioDownloadMenuLock() {
  * 音声ダウンロード ON/OFF（セッション限定・HOME／学習とも可）
  */
 function toggleAudioDownloadEnabled() {
+  applyAudioDownloadDefaultOnce_();
   if (typeof isAppAuthUiLocked === 'function' && isAppAuthUiLocked()) {
     return;
   }
@@ -145,9 +185,9 @@ function toggleAudioDownloadEnabled() {
     } else if (onHome && typeof showError === 'function') {
       var visible = (typeof getVisibleCategories === 'function') ? getVisibleCategories() : [];
       if (!visible.length) {
-        showError('端末に音声がある問題がありません。Wi‑Fi等で音声ダウンロードをONにして取得してください。');
+        showError('学習セットが揃ったカテゴリがありません。音声DLをONにして取得してください。');
       } else {
-        showError('端末に音声がある問題だけ表示します。');
+        showError('学習セットが揃ったカテゴリだけ表示します。');
       }
     }
   }

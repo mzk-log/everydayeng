@@ -262,10 +262,13 @@ function formatLoadDiagLine(slot, options) {
   parts.push('書込OK:' + gasSheetUpdate.okCount + ' 失敗:' + gasSheetUpdate.failCount);
   if (typeof getAudioStockStatusSummary === 'function') {
     var stock = getAudioStockStatusSummary();
-    parts.push('Title ' + stock.titleReady + '/' + stock.titleTarget);
-    parts.push('QA ' + stock.itemReady + '/' + stock.itemTarget + ' ' +
+    var prepR = stock.prepReady != null ? stock.prepReady : stock.titleReady;
+    var prepT = stock.prepTarget != null ? stock.prepTarget : stock.titleTarget;
+    parts.push('Prep ' + prepR + '/' + prepT);
+    parts.push(
       Math.max(0, Math.round(audioStock.idbBytes / (1024 * 1024))) + '/' +
-      Math.round(MAX_AUDIO_IDB_BYTES / (1024 * 1024)) + 'MB');
+      Math.round(MAX_AUDIO_IDB_BYTES / (1024 * 1024)) + 'MB'
+    );
     parts.push('Sfx ' + stock.sfxReady + '/' + stock.sfxTarget);
   } else {
     parts.push('IdB ' + audioStock.idbReady + '/' + audioStock.idbTarget + ' ' +

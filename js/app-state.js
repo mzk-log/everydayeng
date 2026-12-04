@@ -99,6 +99,7 @@ var RETRY_SFX_URL = 'audio/retry.mp3';
 var CHARGE_SFX_URL = 'audio/charge.mp3';
 var HOME_SFX_URL = 'audio/home.mp3';
 var WAITING_SFX_URL = 'audio/waiting.mp3';
+var LOST_SFX_URL = 'audio/lost.mp3';
 var UI_CLICK_SFX_VOLUME = 1.0;
 var WAITING_SFX_VOLUME = 0.28; // Start前準備の待ち音（控え目）
 var WAITING_SFX_PLAYBACK_RATE = 0.85; // 少しゆっくり
@@ -114,6 +115,7 @@ var uiSfx = {
   charge: null, // START待ち効果音（使い回し。Pages静的ファイル）
   home: null, // HOME復帰効果音（使い回し。Pages静的ファイル）
   waiting: null, // Start前準備の待ち音（audio/waiting.mp3）
+  lost: null, // 準備失敗・学習不可（audio/lost.mp3）
   waitingLoopActive: false,
   waitingFadeTimer: null,
   waitingArmTimer: null,
@@ -256,8 +258,15 @@ var AUDIO_SLOW_TIME_SCALE = 0.8;
 /** @deprecated 互換 */
 var AUDIO_PLAYBACK_RATE_SLOW = AUDIO_SLOW_TIME_SCALE;
 var ENABLE_AUDIO_PREFETCH = true; // アプリ起動中の Drive 先読み
-/** 音声の Drive／TTS 取得を許可するか（セッションのみ。既定 OFF。再起動で OFF） */
+/**
+ * 音声の Drive／TTS 取得を許可するか（セッションのみ。Settings／localStorage には記憶しない）
+ * 起動時に回線判定で初期化（Wi‑Fi→ON、モバイル／判定不能→OFF）。途中の回線変化には追随しない
+ */
 var audioDownloadEnabled = false;
+/** 起動時の回線初期判定を一度だけ行ったか */
+var audioDownloadDefaultApplied = false;
+/** メモリ音声キャッシュの目安上限（先読み圧迫対策。概算は Base64 文字長） */
+var MAX_AUDIO_MEM_CACHE_BYTES = 40 * 1024 * 1024;
 var AUDIO_PREFETCH_TIMEOUT_MS = 20000; // 先読み1本の打ち切り
 var AUDIO_PREFETCH_RECHECK_MS = 30000; // 未取得が残るときの再確認
 var AUDIO_PREFETCH_FAIL_BACKOFF_MS = 10000; // 失敗後の再開（倍増の起点）

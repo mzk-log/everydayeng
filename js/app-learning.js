@@ -151,29 +151,87 @@ function startLearningAfterAudioPrepare(options) {
     return;
   }
   var items = getItemsForStartLearning();
-  if (!items.length) {
+  var dlOff = typeof isAudioDownloadEnabled === 'function' && !isAudioDownloadEnabled();
+  // OFF で今のカテゴリが未完成だと items が空になり得る → A1 判定へ進める
+  if (!items.length && !dlOff) {
     return;
   }
   function beginAfterIdbSync() {
-    // 音声ダウンロード OFF：ネット準備せずローカル揃いのみ（List 側で既に絞られている想定）
-    if (typeof isAudioDownloadEnabled === 'function' && !isAudioDownloadEnabled()) {
-      var localReady = items;
-      if (typeof filterItemsForAudioDownloadMode === 'function') {
-        localReady = filterItemsForAudioDownloadMode(items);
+    var currentCat = (typeof findCategoryByNo === 'function' && categoryCatalog.no != null)
+      ? findCategoryByNo(categoryCatalog.no)
+      : null;
+
+    // 音声ダウンロード OFF：ネット準備せずセット完成カテゴリのみ
+    if (dlOff) {
+      function failOffNoSet_() {
+        if (typeof playLostSfx === 'function') {
+          playLostSfx(3);
+        }
+        showError('端末に学習セットが揃ったカテゴリがありません。ヘッダーの音声DLをONにして取得してください。');
       }
-      if (!localReady.length) {
-        showError('端末に音声がある問題がありません。Wi‑Fi等で音声ダウンロードをONにして取得してください。');
+      if (currentCat && typeof isCategoryLearningSetComplete === 'function' &&
+          isCategoryLearningSetComplete(currentCat)) {
+        var localReady = items;
+        if (typeof filterItemsForAudioDownloadMode === 'function') {
+          localReady = filterItemsForAudioDownloadMode(items);
+        }
+        if (!localReady.length) {
+          failOffNoSet_();
+          return;
+        }
+        if (playStartIfNoPrepare) {
+          playStartSfxThenStartLearning_(startLearning);
+        } else {
+          startLearning();
+        }
         return;
       }
-      if (playStartIfNoPrepare) {
-        playStartSfxThenStartLearning_(startLearning);
-      } else {
-        startLearning();
+      // A1：表示順で今の次以降のセット完成カテゴリへ切替して開始
+      var ordered = (typeof getConfigurableCategories === 'function')
+        ? getConfigurableCategories().filter(function(cat) {
+          return cat && !isEndCategory(cat) &&
+            (typeof isCategoryNoInVisiblePreference !== 'function' ||
+              isCategoryNoInVisiblePreference(cat.no));
+        })
+        : [];
+      var startIdx = -1;
+      var oi;
+      for (oi = 0; oi < ordered.length; oi++) {
+        if (currentCat && String(ordered[oi].no) === String(currentCat.no)) {
+          startIdx = oi;
+          break;
+        }
       }
+      var found = null;
+      for (oi = 1; oi <= ordered.length; oi++) {
+        var idx = (startIdx + oi + ordered.length) % ordered.length;
+        if (startIdx < 0) {
+          idx = (oi - 1) % ordered.length;
+        }
+        var cand = ordered[idx];
+        if (cand && typeof isCategoryLearningSetComplete === 'function' &&
+            isCategoryLearningSetComplete(cand)) {
+          found = cand;
+          break;
+        }
+      }
+      if (!found) {
+        failOffNoSet_();
+        return;
+      }
+      if (typeof loadCategoryDataAndStartLearning === 'function') {
+        loadCategoryDataAndStartLearning(found.no, true);
+        return;
+      }
+      failOffNoSet_();
       return;
     }
+
     var needsPrepare = false;
-    if (typeof getStudyItemMissingAudioFields === 'function') {
+    if (currentCat && typeof isCategoryLearningSetComplete === 'function' &&
+        !isCategoryLearningSetComplete(currentCat)) {
+      needsPrepare = true;
+    } else if (typeof getStudyItemMissingAudioFields === 'function') {
       for (var i = 0; i < items.length; i++) {
         if (getStudyItemMissingAudioFields(items[i]).length) {
           needsPrepare = true;
@@ -194,7 +252,7 @@ function startLearningAfterAudioPrepare(options) {
     startAudioPrepare.busy = true;
     syncStartAudioPrepareUi();
     armStartPrepareWaitingSfx_();
-    // Start 直前で再集計済みのため、prepare 側の二重 getAll は避ける
+    // Start 直前で再集計済みのため、prepare 側の二重走査は避ける
     prepareStudyItemsAudio(items, function() {
       if (prepareGen !== startAudioPrepare.sessionGen) {
         // キャンセル済み：自動 Start しない
@@ -205,6 +263,17 @@ function startLearningAfterAudioPrepare(options) {
       }
       startAudioPrepare.busy = false;
       syncStartAudioPrepareUi();
+      var catAfter = (typeof findCategoryByNo === 'function' && categoryCatalog.no != null)
+        ? findCategoryByNo(categoryCatalog.no)
+        : currentCat;
+      if (catAfter && typeof isCategoryLearningSetComplete === 'function' &&
+          !isCategoryLearningSetComplete(catAfter)) {
+        if (typeof playLostSfx === 'function') {
+          playLostSfx(1);
+        }
+        showError('音声の準備に失敗しました。再度 START するか、通信環境を確認してください。');
+        return;
+      }
       // 準備あり：学習開始直前に start（押下時は鳴らさない）
       playStartSfxThenStartLearning_(startLearning);
     }, { skipIdbRefresh: true });
@@ -514,7 +583,7 @@ function getTotalSheetQuestionCount() {
 }
 
 /**
- * 表示カテゴリの件数と問題数合計
+ * 表示カテゴリの件数と問題数合計（学習対象＝実効表示）
  * @returns {{ categoryCount: number, questionCount: number }}
  */
 function getVisibleCategoriesStats() {
@@ -535,7 +604,51 @@ function getVisibleCategoriesStats() {
 }
 
 /**
- * ハンバーガー「表示カテゴリ」カードの件数をヘッダー選択と同趣旨で更新
+ * 希望ONのうち学習セット完成（音声取得済）のカテゴリ／問題数
+ * @returns {{ categoryCount: number, questionCount: number }}
+ */
+function getAudioReadyScopeStats() {
+  var cats = (typeof getConfigurableCategories === 'function')
+    ? getConfigurableCategories()
+    : [];
+  var categoryCount = 0;
+  var questionCount = 0;
+  var i;
+  for (i = 0; i < cats.length; i++) {
+    var cat = cats[i];
+    if (!cat || cat.no == null || (typeof isEndCategory === 'function' && isEndCategory(cat))) {
+      continue;
+    }
+    if (typeof isCategoryNoInVisiblePreference === 'function' &&
+        !isCategoryNoInVisiblePreference(cat.no)) {
+      continue;
+    }
+    if (typeof isCategoryLearningSetComplete !== 'function' ||
+        !isCategoryLearningSetComplete(cat)) {
+      continue;
+    }
+    categoryCount += 1;
+    var n = Number(cat.count);
+    if (!isNaN(n) && n > 0) {
+      questionCount += Math.floor(n);
+    }
+  }
+  return { categoryCount: categoryCount, questionCount: questionCount };
+}
+
+/**
+ * 対象(取得済)/全体
+ * @param {number} scope
+ * @param {number} ready
+ * @param {number} total
+ * @returns {string}
+ */
+function formatScopeReadyTotal_(scope, ready, total) {
+  return String(scope) + '(' + String(ready) + ')/' + String(total);
+}
+
+/**
+ * ハンバーガー「表示カテゴリ」カードの件数をヘッダー学習対象と同趣旨で更新
  */
 function syncVisibleCategoriesMenuStats() {
   var catEl = dom.visibleCategoriesMenuCatValue;
@@ -546,28 +659,47 @@ function syncVisibleCategoriesMenuStats() {
   var totalCategories = getTotalSheetCategoryCount();
   var totalQuestions = getTotalSheetQuestionCount();
   var visibleStats = getVisibleCategoriesStats();
+  var readyStats = getAudioReadyScopeStats();
   if (catEl) {
-    catEl.textContent = visibleStats.categoryCount + '/' + totalCategories;
+    catEl.textContent = formatScopeReadyTotal_(
+      visibleStats.categoryCount,
+      readyStats.categoryCount,
+      totalCategories
+    );
   }
   if (qEl) {
-    qEl.textContent = visibleStats.questionCount + '/' + totalQuestions;
+    qEl.textContent = formatScopeReadyTotal_(
+      visibleStats.questionCount,
+      readyStats.questionCount,
+      totalQuestions
+    );
   }
 }
 
 /**
- * 画面上の学習統計表示を更新（例：14問｜18問　選択：8/12カテゴリ・50/320問）
+ * 画面上の学習統計表示を更新
+ * 例：14問｜18問　学習対象（括弧内：音声取得済）51(18)/51カテゴリ・51(18)/51問
  */
 function updateDailyStudyStatsDisplay() {
   var el = dom.learningItemCount;
   var totalCategories = getTotalSheetCategoryCount();
   var totalQuestions = getTotalSheetQuestionCount();
   var visibleStats = getVisibleCategoriesStats();
+  var readyStats = getAudioReadyScopeStats();
   if (el) {
     var itemCount = getTodayStudiedItemCountForDisplay();
     var ansCount = getTodayStudiedAnsCountForDisplay();
-    el.textContent = itemCount + '問｜' + ansCount + '問　選択：' +
-      visibleStats.categoryCount + '/' + totalCategories + 'カテゴリ・' +
-      visibleStats.questionCount + '/' + totalQuestions + '問';
+    el.textContent = itemCount + '問｜' + ansCount + '問　学習対象（括弧内：音声取得済）' +
+      formatScopeReadyTotal_(
+        visibleStats.categoryCount,
+        readyStats.categoryCount,
+        totalCategories
+      ) + 'カテゴリ・' +
+      formatScopeReadyTotal_(
+        visibleStats.questionCount,
+        readyStats.questionCount,
+        totalQuestions
+      ) + '問';
   }
   syncVisibleCategoriesMenuStats();
 }
@@ -706,12 +838,15 @@ function refreshLearningIdbStatusUi() {
   if (currentCategory) {
     var titleLack = false;
     if (inventoryReady &&
-        typeof isCrossCategoryQuestionMethod === 'function' && !isCrossCategoryQuestionMethod() &&
-        typeof isCategoryTitleAudioReady === 'function') {
+        typeof isCrossCategoryQuestionMethod === 'function' && !isCrossCategoryQuestionMethod()) {
       var cat = (typeof findCatalogCategory_ === 'function')
         ? findCatalogCategory_(categoryCatalog.no)
         : ((typeof findCategoryByNo === 'function') ? findCategoryByNo(categoryCatalog.no) : null);
-      titleLack = isCategoryTitleAudioReady(cat) === false;
+      if (typeof isCategoryLearningSetComplete === 'function') {
+        titleLack = !!(cat && !isCategoryLearningSetComplete(cat));
+      } else if (typeof isCategoryTitleAudioReady === 'function') {
+        titleLack = isCategoryTitleAudioReady(cat) === false;
+      }
     }
     currentCategory.classList.toggle('is-title-audio-lack', titleLack);
   }

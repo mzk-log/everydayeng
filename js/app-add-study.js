@@ -732,10 +732,9 @@ function addStudyCategoryOptionLabel_(cat) {
 }
 
 /**
- * 追加・編集のカテゴリ選択肢用ラベル。
- * 出題・解答は n/m。タイトル未のときだけ「タイトル未」を付ける（タイトル済は出さない）。
+ * 追加・編集のカテゴリ選択肢用ラベル（準備 k/m）
  * @param {Object} cat
- * @param {{ready?: number, target?: number, titleReady?: boolean|null}|null|undefined} progress
+ * @param {{ready?: number, target?: number, setComplete?: boolean, titleReady?: boolean|null}|null|undefined} progress
  * @returns {{text: string, color: string}}
  */
 function formatAddStudyCategoryOptionWithQa_(cat, progress) {
@@ -748,16 +747,11 @@ function formatAddStudyCategoryOptionWithQa_(cat, progress) {
   }
   var ready = progress && progress.ready != null ? progress.ready : 0;
   var target = progress && progress.target != null ? progress.target : 0;
-  var qaOk = target > 0 ? ready >= target : true;
-  var titleMissing = progress && progress.titleReady === false;
-  var parts = [base];
-  if (titleMissing) {
-    parts.push('タイトル未');
-  }
-  parts.push(ready + '/' + target);
+  var complete = (progress && progress.setComplete === true) ||
+    (target > 0 && ready >= target);
   return {
-    text: parts.join('　'),
-    color: (qaOk && !titleMissing) ? '#2e7d32' : '#c62828'
+    text: base + '　準備 ' + ready + '/' + target,
+    color: complete ? '#2e7d32' : '#c62828'
   };
 }
 
