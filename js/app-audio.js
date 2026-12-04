@@ -4203,6 +4203,9 @@ function armAudioPrefetchRecheck_(delayMs) {
  */
 function onAudioPrefetchQueueIdle_() {
   refreshAudioIdbStats(function() {
+    if (typeof refreshDriveAudioCoverageThrottled_ === 'function') {
+      refreshDriveAudioCoverageThrottled_();
+    }
     if (audioPrefetch.stopped) {
     return;
     }
@@ -5446,7 +5449,24 @@ function ensureStudyItemFieldAudio_(job, signal, generation, done) {
   });
 }
 
-function fetchDriveAudioCoverage() {
+/**
+ * Drive Coverage を間引き再取得（先読み完了・メニュー表示用）
+ */
+function refreshDriveAudioCoverageThrottled_() {
+  fetchDriveAudioCoverage({ force: false });
+}
+
+/**
+ * Drive 上の揃い状況を取得（マトリクス／診断用）
+ * @param {{force?: boolean}|boolean} [options] force 省略時・true＝起動／ON 時など必ず取得。false＝最短間隔で間引き
+ */
+function fetchDriveAudioCoverage(options) {
+  var force = true;
+  if (options === false) {
+    force = false;
+  } else if (options && typeof options === 'object' && options.force === false) {
+    force = false;
+  }
   if (!isAudioDownloadEnabled()) {
     clearDriveAudioCoverageState_();
     if (typeof syncAudioStockStatusUi === 'function') {
@@ -5455,6 +5475,14 @@ function fetchDriveAudioCoverage() {
     return;
   }
   if (!googleAuth.email || !hasUsableAuth()) {
+    return;
+  }
+  if (driveCoverageFetch.inFlight) {
+    return;
+  }
+  var now = Date.now();
+  if (!force && driveCoverageFetch.lastAt > 0 &&
+      (now - driveCoverageFetch.lastAt) < DRIVE_COVERAGE_MIN_INTERVAL_MS) {
     return;
   }
   // IdB／先読みと同じく END 以外全カテゴリ（表示カテゴリ ON/OFF に依存しない）
@@ -5480,6 +5508,7 @@ function fetchDriveAudioCoverage() {
   );
   appendAuthParams(params);
   params.append('referer', window.location.origin);
+  driveCoverageFetch.inFlight = true;
   postGasJson(params)
       .then(function(data) {
       if (data && data.success) {
@@ -5489,6 +5518,7 @@ function fetchDriveAudioCoverage() {
           ? data.categorySets
           : {};
         audioStock.driveSetsInventoryReady = true;
+        driveCoverageFetch.lastAt = Date.now();
         refreshLoadDiagUi();
         if (typeof syncAudioStockStatusUi === 'function') {
           syncAudioStockStatusUi();
@@ -5497,6 +5527,11 @@ function fetchDriveAudioCoverage() {
       })
       .catch(function() {
       // 診断用。失敗しても学習は続ける
+    })
+      .then(function() {
+      driveCoverageFetch.inFlight = false;
+      }, function() {
+      driveCoverageFetch.inFlight = false;
     });
 }
 

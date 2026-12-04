@@ -12,6 +12,10 @@ function openSideMenu() {
   document.documentElement.style.overflow = 'hidden';
   document.body.style.overflow = 'hidden';
   updateLearningLockedSideMenuControls();
+  // Drive マトリクスの鮮度（間引き。起動時だけ固まるのを防ぐ）
+  if (typeof refreshDriveAudioCoverageThrottled_ === 'function') {
+    refreshDriveAudioCoverageThrottled_();
+  }
 }
 
 // サイドメニューを閉じる

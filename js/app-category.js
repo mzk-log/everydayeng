@@ -1256,6 +1256,9 @@ function openVisibleCategoriesOverlay() {
   if (typeof refreshAudioIdbStats === 'function') {
     refreshAudioIdbStats();
   }
+  if (typeof refreshDriveAudioCoverageThrottled_ === 'function') {
+    refreshDriveAudioCoverageThrottled_();
+  }
 }
 
 /**

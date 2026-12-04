@@ -271,6 +271,11 @@ var AUDIO_PREFETCH_TIMEOUT_MS = 20000; // 先読み1本の打ち切り
 var AUDIO_PREFETCH_RECHECK_MS = 30000; // 未取得が残るときの再確認
 var AUDIO_PREFETCH_FAIL_BACKOFF_MS = 10000; // 失敗後の再開（倍増の起点）
 var AUDIO_PREFETCH_FAIL_BACKOFF_MAX_MS = 60000;
+var DRIVE_COVERAGE_MIN_INTERVAL_MS = 60000; // Coverage 間引き再取得の最短間隔
+var driveCoverageFetch = {
+  inFlight: false,
+  lastAt: 0
+};
 var AUTH_REFRESH_MARGIN_MS = 5 * 60 * 1000; // トークン残存がこれ未満なら静かに再取得
 var ENABLE_AUDIO_SOURCE_DEBUG = true;
 var ENABLE_LOAD_DIAG = true; // 通信のメモリ記録。画面表示は管理者かつ表示ONのときだけ
