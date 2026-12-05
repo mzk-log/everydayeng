@@ -170,10 +170,16 @@ function bindLearningBodyGestures() {
       if (stopCategoryAnnounce({ continueStart: true })) {
         return;
       }
-      // 再生中／一時停止中は無視
+      // 再生中／一時停止中：無音を複数個前へ巻き戻し（既定4つ前）
       if (typeof fieldPlay !== 'undefined' && fieldPlay && fieldPlay.field &&
           typeof isFieldHtmlAudioPlaying_ === 'function' &&
           isFieldHtmlAudioPlaying_(fieldPlay.field)) {
+        if (typeof tryRewindPlayingFieldAudio_ === 'function') {
+          var tripleSteps = (typeof FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE === 'number')
+            ? FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE
+            : 4;
+          tryRewindPlayingFieldAudio_(tripleSteps);
+        }
         return;
       }
       // 自然終了直後：その欄を先頭から聞き直し

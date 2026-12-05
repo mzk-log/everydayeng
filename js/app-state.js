@@ -290,6 +290,7 @@ var FIELD_AUDIO_SILENCE_MIN_MS = 250; // 採用する最短無音（メディア
 var FIELD_AUDIO_SILENCE_LOOKBACK_PAD_SEC = 0.12; // 現在位置直近の無音は無視（メディア秒）
 var FIELD_AUDIO_SILENCE_MIN_SPEECH_WALL_SEC = 1.0; // 無音終了後、これ（壁時計秒）未満しか進んでいない無音は戻り先にしない
 var FIELD_AUDIO_SILENCE_REWIND_STEPS = 2; // 2タップで何個前の無音へ戻るか（1＝直近、2＝2つ前）
+var FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE = 4; // 3タップ（再生中／一時停止中）で何個前の無音へ戻るか
 var FIELD_AUDIO_SILENCE_MERGE_WALL_SEC = 0.3; // 無音同士の間隔がこれ（壁時計秒）未満なら同一区切りに結合
 var FIELD_AUDIO_MUTE_GATE_MS = 50; // シーク／一時停止／再開前後の無音ゲート（Android ノイズ対策）
 var LEARNING_GESTURE_MOVE_PX = 12; // 本文タップをスクロールと区別

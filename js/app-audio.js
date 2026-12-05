@@ -805,7 +805,12 @@ function tryTogglePausePlayingFieldAudio_() {
  * 無音未解析時は壁時計フォールバック。一時停止中なら戻して再生開始。
  * @returns {boolean}
  */
-function tryRewindPlayingFieldAudio_() {
+/**
+ * 再生／一時停止中の出題／解答を無音区切りへ巻き戻す。成功したら true。
+ * @param {number} [stepsOverride] - 省略時は FIELD_AUDIO_SILENCE_REWIND_STEPS（2タップ）
+ * @returns {boolean}
+ */
+function tryRewindPlayingFieldAudio_(stepsOverride) {
   if (!fieldPlay.field || !isFieldHtmlAudioPlaying_(fieldPlay.field)) {
     return false;
   }
@@ -824,7 +829,7 @@ function tryRewindPlayingFieldAudio_() {
     return seekPlayingFieldAudioTo_(
       el,
       a,
-      findPrevSilenceStart_(regions, t, getFieldAudioPlaybackRate_(a))
+      findPrevSilenceStart_(regions, t, getFieldAudioPlaybackRate_(a), stepsOverride)
     );
   }
   // 再生中はデコードしない。壁時計フォールバックのみ（解析は一時停止／終了後）
