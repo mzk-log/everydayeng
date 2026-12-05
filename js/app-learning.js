@@ -156,7 +156,40 @@ function startLearningAfterAudioPrepare(options) {
   if (!items.length && !dlOff) {
     return;
   }
+  var prepareGen = null;
+
+  function isStartGateCancelled_() {
+    return prepareGen != null && prepareGen !== startAudioPrepare.sessionGen;
+  }
+
+  function ensureStartPrepareGateUp_() {
+    if (startAudioPrepare.busy) {
+      if (prepareGen == null) {
+        prepareGen = startAudioPrepare.sessionGen;
+      }
+      return;
+    }
+    startAudioPrepare.sessionGen = (startAudioPrepare.sessionGen || 0) + 1;
+    prepareGen = startAudioPrepare.sessionGen;
+    startAudioPrepare.busy = true;
+    syncStartAudioPrepareUi();
+    armStartPrepareWaitingSfx_();
+  }
+
+  function clearStartPrepareGateUi_() {
+    if (typeof stopStartPrepareWaitingSfx === 'function') {
+      stopStartPrepareWaitingSfx({ immediate: true });
+    }
+    if (startAudioPrepare.busy) {
+      startAudioPrepare.busy = false;
+      syncStartAudioPrepareUi();
+    }
+  }
+
   function beginAfterIdbSync() {
+    if (isStartGateCancelled_()) {
+      return;
+    }
     var currentCat = (typeof findCategoryByNo === 'function' && categoryCatalog.no != null)
       ? findCategoryByNo(categoryCatalog.no)
       : null;
@@ -164,6 +197,7 @@ function startLearningAfterAudioPrepare(options) {
     // 音声ダウンロード OFF：ネット準備せずセット完成カテゴリのみ
     if (dlOff) {
       function failOffNoSet_() {
+        clearStartPrepareGateUi_();
         if (typeof playLostSfx === 'function') {
           playLostSfx(3);
         }
@@ -177,6 +211,10 @@ function startLearningAfterAudioPrepare(options) {
         }
         if (!localReady.length) {
           failOffNoSet_();
+          return;
+        }
+        clearStartPrepareGateUi_();
+        if (isStartGateCancelled_()) {
           return;
         }
         if (playStartIfNoPrepare) {
@@ -219,6 +257,8 @@ function startLearningAfterAudioPrepare(options) {
         failOffNoSet_();
         return;
       }
+      // 再入する startLearningAfterAudioPrepare のためゲートを一旦閉じる
+      clearStartPrepareGateUi_();
       if (typeof loadCategoryDataAndStartLearning === 'function') {
         loadCategoryDataAndStartLearning(found.no, true);
         return;
@@ -240,6 +280,10 @@ function startLearningAfterAudioPrepare(options) {
       }
     }
     if (!needsPrepare || typeof prepareStudyItemsAudio !== 'function') {
+      clearStartPrepareGateUi_();
+      if (isStartGateCancelled_()) {
+        return;
+      }
       if (playStartIfNoPrepare) {
         playStartSfxThenStartLearning_(startLearning);
       } else {
@@ -247,22 +291,14 @@ function startLearningAfterAudioPrepare(options) {
       }
       return;
     }
-    startAudioPrepare.sessionGen = (startAudioPrepare.sessionGen || 0) + 1;
-    var prepareGen = startAudioPrepare.sessionGen;
-    startAudioPrepare.busy = true;
-    syncStartAudioPrepareUi();
-    armStartPrepareWaitingSfx_();
+    ensureStartPrepareGateUp_();
     // Start 直前で再集計済みのため、prepare 側の二重走査は避ける
     prepareStudyItemsAudio(items, function() {
-      if (prepareGen !== startAudioPrepare.sessionGen) {
+      if (isStartGateCancelled_()) {
         // キャンセル済み：自動 Start しない
         return;
       }
-      if (typeof stopStartPrepareWaitingSfx === 'function') {
-        stopStartPrepareWaitingSfx({ immediate: true });
-      }
-      startAudioPrepare.busy = false;
-      syncStartAudioPrepareUi();
+      clearStartPrepareGateUi_();
       var catAfter = (typeof findCategoryByNo === 'function' && categoryCatalog.no != null)
         ? findCategoryByNo(categoryCatalog.no)
         : currentCat;
@@ -278,9 +314,19 @@ function startLearningAfterAudioPrepare(options) {
       playStartSfxThenStartLearning_(startLearning);
     }, { skipIdbRefresh: true });
   }
+
   // idbIds が古いと不足を見逃して Drv 再生になるため、判定前に IdB を再集計する
-  if (typeof refreshAudioIdbStats === 'function') {
-    refreshAudioIdbStats(beginAfterIdbSync);
+  // 直近集計済みなら省略。再集計するときは準備中表示＋waiting を先に出す
+  var needIdbRefresh = typeof refreshAudioIdbStats === 'function' &&
+    !(typeof isAudioIdbStatsFresh_ === 'function' && isAudioIdbStatsFresh_());
+  if (needIdbRefresh) {
+    ensureStartPrepareGateUp_();
+    refreshAudioIdbStats(function() {
+      if (isStartGateCancelled_()) {
+        return;
+      }
+      beginAfterIdbSync();
+    });
     return;
   }
   beginAfterIdbSync();

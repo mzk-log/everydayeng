@@ -2393,6 +2393,7 @@ function clearAllAudioIdbClips_() {
         audioStock.idbIds = {};
         audioStock.idbReady = 0;
         audioStock.idbInventoryReady = false;
+        audioStock.idbStatsAt = 0;
       }
       if (typeof refreshAudioStockStatusUi === 'function') {
         refreshAudioStockStatusUi();
@@ -3322,6 +3323,24 @@ function noteSfxLoadResult_(url, ok) {
   }
 }
 
+/**
+ * START 前の IdB 再集計を省略できる鮮度か
+ * @returns {boolean}
+ */
+function isAudioIdbStatsFresh_() {
+  if (typeof audioStock === 'undefined' || !audioStock || !audioStock.idbInventoryReady) {
+    return false;
+  }
+  var at = Number(audioStock.idbStatsAt || 0);
+  if (!(at > 0)) {
+    return false;
+  }
+  var freshMs = (typeof AUDIO_IDB_STATS_FRESH_MS === 'number' && AUDIO_IDB_STATS_FRESH_MS > 0)
+    ? AUDIO_IDB_STATS_FRESH_MS
+    : 30000;
+  return (Date.now() - at) <= freshMs;
+}
+
 function refreshAudioIdbStats(onDone) {
   var done = typeof onDone === 'function' ? onDone : function() {};
   // 学習中は IdB 全件 getAll を抑止（タップ応答性優先。Mem キャッシュは別途更新される）
@@ -3337,6 +3356,7 @@ function refreshAudioIdbStats(onDone) {
       audioStock.idbReady = 0;
       audioStock.idbBytes = 0;
       audioStock.idbInventoryReady = true;
+      audioStock.idbStatsAt = Date.now();
       invalidateCategoryIdbProgressCache();
       refreshLoadDiagUi();
       notifyVisibleCategoriesAfterIdbStats();
@@ -3369,6 +3389,7 @@ function refreshAudioIdbStats(onDone) {
         audioStock.idbBytes = bytes;
         audioStock.idbReady = ready;
         audioStock.idbInventoryReady = true;
+        audioStock.idbStatsAt = Date.now();
         invalidateCategoryIdbProgressCache();
         refreshLoadDiagUi();
         notifyVisibleCategoriesAfterIdbStats();
@@ -3379,6 +3400,7 @@ function refreshAudioIdbStats(onDone) {
       });
     } catch (e) {
       audioStock.idbInventoryReady = true;
+      audioStock.idbStatsAt = Date.now();
       refreshLoadDiagUi();
       notifyVisibleCategoriesAfterIdbStats();
       if (typeof syncAudioStockStatusUi === 'function') {

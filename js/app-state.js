@@ -272,6 +272,7 @@ var AUDIO_PREFETCH_RECHECK_MS = 30000; // 未取得が残るときの再確認
 var AUDIO_PREFETCH_FAIL_BACKOFF_MS = 10000; // 失敗後の再開（倍増の起点）
 var AUDIO_PREFETCH_FAIL_BACKOFF_MAX_MS = 60000;
 var DRIVE_COVERAGE_MIN_INTERVAL_MS = 60000; // Coverage 間引き再取得の最短間隔
+var AUDIO_IDB_STATS_FRESH_MS = 30000; // START前の IdB 再集計を省略できる鮮度
 var driveCoverageFetch = {
   inFlight: false,
   lastAt: 0
@@ -321,6 +322,7 @@ var audioStock = {
   idbTarget: 0,
   idbBytes: 0,
   idbInventoryReady: false, // IdB 一覧を一度でも取得済みか（未取得時は表示カテゴリを IdB で絞らない）
+  idbStatsAt: 0, // 直近の IdB 全件メタ再集計完了時刻（Date.now）
   itemReady: 0, // 出題・解答が揃った問題数（表示用）
   itemTarget: 0,
   titleReady: 0, // カテゴリ案内（タイトル）揃い
