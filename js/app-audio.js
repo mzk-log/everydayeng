@@ -3376,42 +3376,48 @@ function refreshAudioIdbStats(onDone) {
       var store = tx.objectStore(AUDIO_IDB_STORE);
       // 音声本文を配列に載せない（カーソルでメタのみ）
       scanAudioIdbMeta_(store, function(rows) {
-        var bytes = 0;
-        var ready = 0;
-        var have = {};
-        rows.forEach(function(row) {
-          bytes += Number(row.byteLength || 0);
-          if (row && row.id) {
-            have[row.id] = true;
+        try {
+          var bytes = 0;
+          var ready = 0;
+          var have = {};
+          rows.forEach(function(row) {
+            bytes += Number(row.byteLength || 0);
+            if (row && row.id) {
+              have[row.id] = true;
+            }
+          });
+          targets.forEach(function(job) {
+            if (have[job.idbId]) {
+              ready++;
+            }
+          });
+          audioStock.idbIds = have;
+          audioStock.idbBytes = bytes;
+          audioStock.idbReady = ready;
+          audioStock.idbInventoryReady = true;
+          audioStock.idbStatsAt = Date.now();
+          invalidateCategoryIdbProgressCache();
+          refreshLoadDiagUi();
+          notifyVisibleCategoriesAfterIdbStats();
+          if (typeof syncAudioStockStatusUi === 'function') {
+            syncAudioStockStatusUi();
           }
-        });
-        targets.forEach(function(job) {
-          if (have[job.idbId]) {
-            ready++;
-          }
-        });
-        audioStock.idbIds = have;
-        audioStock.idbBytes = bytes;
-        audioStock.idbReady = ready;
+        } finally {
+          done();
+        }
+      });
+    } catch (e) {
+      try {
         audioStock.idbInventoryReady = true;
         audioStock.idbStatsAt = Date.now();
-        invalidateCategoryIdbProgressCache();
         refreshLoadDiagUi();
         notifyVisibleCategoriesAfterIdbStats();
         if (typeof syncAudioStockStatusUi === 'function') {
           syncAudioStockStatusUi();
         }
+      } finally {
         done();
-      });
-    } catch (e) {
-      audioStock.idbInventoryReady = true;
-      audioStock.idbStatsAt = Date.now();
-      refreshLoadDiagUi();
-      notifyVisibleCategoriesAfterIdbStats();
-      if (typeof syncAudioStockStatusUi === 'function') {
-        syncAudioStockStatusUi();
       }
-      done();
     }
   });
 }
@@ -5251,11 +5257,15 @@ function countLocalReadyItemsInCategory(categoryNo) {
 
 /**
  * 音声ダウンロード OFF 時はセット完成カテゴリの問題だけ残す
+ * IdB 集計前は完成判定不能のため落とさない（空 List が固定されるのを防ぐ。集計後に再フィルタ）
  * @param {Array} items
  * @returns {Array}
  */
 function filterItemsForAudioDownloadMode(items) {
   if (isAudioDownloadEnabled()) {
+    return items || [];
+  }
+  if (typeof audioStock !== 'undefined' && audioStock && !audioStock.idbInventoryReady) {
     return items || [];
   }
   return (items || []).filter(function(it) {

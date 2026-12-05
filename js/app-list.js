@@ -274,6 +274,16 @@ function displayHomeList() {
   updateSelectionCount();
   var listMessage = dom.listMessage;
   var listContainer = dom.listContainer;
+  if (!categoryCatalog.items.length) {
+    if (listMessage) {
+      listMessage.style.display = 'block';
+      listMessage.style.whiteSpace = '';
+      listMessage.textContent = '表示できる問題がありません。';
+    }
+    if (listContainer) listContainer.style.display = 'none';
+    setStartButtonVisible(false);
+    return;
+  }
   if (listMessage) listMessage.style.display = 'none';
   if (listContainer) listContainer.style.display = 'block';
   setStartButtonVisible(true);

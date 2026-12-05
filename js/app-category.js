@@ -1107,6 +1107,52 @@ function refreshVisibleCategoriesRuntimeUi() {
 }
 
 /**
+ * IdB 集計後：選択中カテゴリの HOME List を端末データから載せ直す
+ * （集計前に OFF フィルタで空になった List を、指紋不変でも取り戻す）
+ */
+function reloadHomeCategoryListFromLocal_() {
+  if (!isHomeScreenActive() || !categoryCatalog.ready) {
+    return;
+  }
+  if (isDurationQuestionMethod()) {
+    if (!isActiveLearningSession()) {
+      durationMode.sortedItems = filterItemsByVisibleCategories(
+        (typeof getMemoryAllStudyItems === 'function' ? getMemoryAllStudyItems() : []).slice()
+      );
+      sortItemsForDurationMode(durationMode.sortedItems);
+      durationMode.pageIndex = 0;
+      applyDurationModePageToList();
+    }
+    return;
+  }
+  if (isLastDateQuestionMethod()) {
+    if (!isActiveLearningSession()) {
+      lastDateMode.allItems = filterItemsByVisibleCategories(
+        (typeof getMemoryAllStudyItems === 'function' ? getMemoryAllStudyItems() : []).slice()
+      );
+      sortItemsForLastDatePriorityMode(lastDateMode.allItems);
+      regenerateLastDateModeList();
+    }
+    return;
+  }
+  if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
+    if (!isActiveLearningSession() && typeof refreshCycleModeHomeList === 'function') {
+      refreshCycleModeHomeList({ forceRedecide: false });
+    }
+    return;
+  }
+  if (categoryCatalog.no == null || categoryCatalog.no === '') {
+    return;
+  }
+  if (!isCategoryNoVisible(categoryCatalog.no)) {
+    refreshVisibleCategoriesRuntimeUi();
+    return;
+  }
+  var catItems = getItemsForCategoryFromLocal(categoryCatalog.no);
+  applyLoadedCategoryData(categoryCatalog.no, catItems);
+}
+
+/**
  * IdB 集計更新後：パネルの選択可否を更新し、実行時表示が変わったら HOME UI だけ同期する。
  * 希望設定のリセット（reconcile）はしない。
  */
@@ -1122,10 +1168,12 @@ function syncVisibleCategoriesAfterIdbChange() {
   if (!isHomeScreenActive() || !categoryCatalog.ready) {
     return;
   }
-  if (getEffectiveVisibleCategoriesKey() === lastEffectiveVisibleCategoriesKey) {
+  if (getEffectiveVisibleCategoriesKey() !== lastEffectiveVisibleCategoriesKey) {
+    refreshVisibleCategoriesRuntimeUi();
     return;
   }
-  refreshVisibleCategoriesRuntimeUi();
+  // 指紋が同じでも、集計前に空になった List を完成後の内容へ戻す
+  reloadHomeCategoryListFromLocal_();
 }
 
 /**

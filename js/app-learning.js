@@ -148,12 +148,14 @@ function startLearningAfterAudioPrepare(options) {
   options = options || {};
   var playStartIfNoPrepare = !!options.playStartIfNoPrepare;
   if (!categoryCatalog.items || categoryCatalog.items.length === 0) {
+    showError('学習できる問題がありません。Categoryを選び直すか、音声DLを確認してください。');
     return;
   }
   var items = getItemsForStartLearning();
   var dlOff = typeof isAudioDownloadEnabled === 'function' && !isAudioDownloadEnabled();
   // OFF で今のカテゴリが未完成だと items が空になり得る → A1 判定へ進める
   if (!items.length && !dlOff) {
+    showError('学習できる問題がありません。Categoryを選び直すか、音声DLを確認してください。');
     return;
   }
   var prepareGen = null;
@@ -322,10 +324,15 @@ function startLearningAfterAudioPrepare(options) {
   if (needIdbRefresh) {
     ensureStartPrepareGateUp_();
     refreshAudioIdbStats(function() {
-      if (isStartGateCancelled_()) {
-        return;
+      try {
+        if (isStartGateCancelled_()) {
+          return;
+        }
+        beginAfterIdbSync();
+      } catch (err) {
+        clearStartPrepareGateUi_();
+        throw err;
       }
-      beginAfterIdbSync();
     });
     return;
   }
