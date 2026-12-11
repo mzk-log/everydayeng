@@ -5621,14 +5621,17 @@ function findCatalogCategory_(categoryNo) {
 }
 
 /**
- * 応用カテゴリ名か（表示名が Scene: …. Pattern: ….）。
- * 該当時は案内／終了の枠文言を英語にする。
+ * 英語枠のカテゴリ案内か（表示名にひらがな・カタカナ・漢字が無い）。
+ * 該当時は開始案内／終了案内の枠文言を英語にする。
  * @param {string} visibleName
  * @returns {boolean}
  */
 function isEnglishCategoryAnnounceVisible_(visibleName) {
   var s = String(visibleName || '').replace(/^\s+|\s+$/g, '');
-  return /^Scene:\s.+\.\s*Pattern:\s.+\.\s*$/i.test(s);
+  if (!s) {
+    return false;
+  }
+  return !/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/.test(s);
 }
 
 /**
