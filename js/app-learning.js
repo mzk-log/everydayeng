@@ -147,6 +147,9 @@ function startLearningAfterAudioPrepare(options) {
   }
   options = options || {};
   var playStartIfNoPrepare = !!options.playStartIfNoPrepare;
+  if (!options.keepLastQuestionRedo && typeof clearLastQuestionRedoMemory_ === 'function') {
+    clearLastQuestionRedoMemory_();
+  }
   if (!categoryCatalog.items || categoryCatalog.items.length === 0) {
     showError('学習できる問題がありません。Categoryを選び直すか、音声DLを確認してください。');
     return;
@@ -513,6 +516,17 @@ function beginStudyAfterCategoryGuide_() {
     refreshAdvanceNavControls();
     updateLearningLockedSideMenuControls();
     updateListNavButtons();
+  }
+  // 完了画面3タップの最終問やり直し：開始案内は読まない（解答から開く場合あり）
+  if (studyEnd && studyEnd.skipCategoryGuideOnce) {
+    studyEnd.skipCategoryGuideOnce = false;
+    if (studyEnd.openLastAnswerOnce) {
+      studyEnd.openLastAnswerOnce = false;
+      openLastAnswerAfterCompletionRedo_();
+      return;
+    }
+    showFirst();
+    return;
   }
   var cat = (typeof findCatalogCategory_ === 'function')
     ? findCatalogCategory_(categoryCatalog.no)
@@ -952,6 +966,7 @@ function displayQuestion() {
   learningNote.expanded = false;
   clearNoteClickTimer();
   questionCursor.answerShown = false;
+  questionCursor.skipNextAnsStats = false;
   
   // ストップウォッチ：通常は即開始。リスニング（テキスト出題）は出題音声終了後
   fieldPlay.resetTimer = false;
@@ -978,7 +993,11 @@ function displayQuestion() {
   if (plusButton) plusButton.disabled = true;
   
   // 出題読みトグルON、またはリスニング練習モード時は出題を自動再生
-  if ((readToggle.question || isListeningQuestion) && effectiveQuestion && !isImageUrl(effectiveQuestion)) {
+  if (fieldPlay.skipNextQuestionAutoplay) {
+    fieldPlay.skipNextQuestionAutoplay = false;
+    fieldPlay.resetTimer = false;
+    fieldPlay.ansGate = false;
+  } else if ((readToggle.question || isListeningQuestion) && effectiveQuestion && !isImageUrl(effectiveQuestion)) {
     if (!isListeningQuestion && readToggle.question) {
       fieldPlay.resetTimer = true;
     }
@@ -1098,6 +1117,113 @@ function updateStopwatch() {
   }
 }
 
+/**
+ * 完了画面3タップ：最終問を解答フェーズから開く（回数再加算なし）。
+ * 直後に連鎖を武装し、約2.5秒以内の3タップで設問へ戻れる。
+ */
+function openLastAnswerAfterCompletionRedo_() {
+  fieldPlay.skipNextQuestionAutoplay = true;
+  displayQuestion();
+  fieldPlay.ansGate = false;
+  fieldPlay.resetTimer = false;
+  questionCursor.skipNextAnsStats = true;
+  showAnswer();
+  if (typeof armBodyTripleChain_ === 'function') {
+    armBodyTripleChain_('answer');
+  }
+  preloadAudioForCurrentAndNext();
+  syncQuestionToggleForListeningMode();
+  requestAnimationFrame(function() {
+    requestAnimationFrame(syncAppHeaderHeight);
+  });
+  isCategoryTransitionInProgress = false;
+  setLearningCategorySelectDisabled(false);
+  refreshAdvanceNavControls();
+  updateLearningLockedSideMenuControls();
+  updateListNavButtons();
+}
+
+/**
+ * 解答中の3タップ連鎖2段目：同じ問の出題フェーズへ戻す（再 Ans 可。回数は再加算しない）
+ */
+function returnToQuestionPhaseFromAnswerChain_() {
+  if (studyEnd.done || updateMode.active) {
+    return;
+  }
+  var item = getCurrentLearningItem();
+  if (!item) {
+    return;
+  }
+  questionCursor.skipNextAnsStats = true;
+  questionCursor.answerShown = false;
+  learningNote.expanded = false;
+  if (typeof clearNoteClickTimer === 'function') {
+    clearNoteClickTimer();
+  }
+
+  var answerTextDisplay = dom.answerTextDisplay;
+  if (answerTextDisplay) {
+    answerTextDisplay.style.display = 'none';
+    answerTextDisplay.classList.add('answer-hidden');
+  }
+  var noteSection = dom.noteSection;
+  if (noteSection) {
+    noteSection.style.display = 'none';
+  }
+  var answerButtonContainer = dom.answerButtonContainer;
+  if (answerButtonContainer) {
+    answerButtonContainer.style.display = 'block';
+  }
+
+  var effectiveQuestion = getEffectiveQuestion(item);
+  var isListeningQuestion = isListeningModeEnabled() && effectiveQuestion && !isImageUrl(effectiveQuestion);
+  var questionText = dom.questionText;
+  if (questionText) {
+    if (isListeningQuestion) {
+      questionText.textContent = LISTENING_PLACEHOLDER_TEXT;
+    } else {
+      displayImageOrText(questionText, effectiveQuestion);
+    }
+  }
+
+  fieldPlay.resetTimer = true;
+  fieldPlay.ansGate = !!isListeningQuestion;
+  if (!isListeningQuestion) {
+    resetStopwatch();
+    startStopwatch();
+  } else {
+    resetStopwatch();
+  }
+
+  if (typeof updateNavAnswerButton === 'function') {
+    updateNavAnswerButton();
+  }
+  if (typeof updateFieldPlayButtons === 'function') {
+    updateFieldPlayButtons();
+  }
+  if (typeof updateNavigationButtons === 'function') {
+    updateNavigationButtons();
+  }
+  if (typeof updatePlusButton === 'function') {
+    updatePlusButton();
+  }
+  if (typeof updateFieldEditPencils === 'function') {
+    updateFieldEditPencils();
+  }
+  if (typeof refreshLearningIdbStatusUi === 'function') {
+    refreshLearningIdbStatusUi();
+  }
+
+  if ((readToggle.question || isListeningQuestion) && effectiveQuestion && !isImageUrl(effectiveQuestion) &&
+      typeof playFieldAudio === 'function') {
+    playFieldAudio('question', false);
+  } else if (fieldPlay.ansGate && typeof releaseListeningAnsGate === 'function') {
+    releaseListeningAnsGate();
+  } else {
+    fieldPlay.resetTimer = false;
+  }
+}
+
 // 答えを表示
 function showAnswer() {
   if (questionCursor.answerShown) return;
@@ -1107,6 +1233,9 @@ function showAnswer() {
   fieldPlay.ansGate = false;
   stopStopwatch();
   
+  var skipStats = !!questionCursor.skipNextAnsStats;
+  questionCursor.skipNextAnsStats = false;
+
   var item = getCurrentLearningItem();
   if (!item) return;
   var effectiveQuestion = getEffectiveQuestion(item);
@@ -1147,32 +1276,38 @@ function showAnswer() {
   // 中央ボタンを Next に切り替え（時間表示は維持）
   updateNavAnswerButton();
   
-  // 今日の学習統計（LastDate 更新前に判定）
-  recordDailyStudyStatsOnAns(item);
+  if (!skipStats) {
+    // 今日の学習統計（LastDate 更新前に判定）
+    recordDailyStudyStatsOnAns(item);
 
-  // カテゴリ毎：続き位置を同期（この ID の次から START）
-  if (typeof isCategoryResumeSyncMethod_ === 'function' && isCategoryResumeSyncMethod_()) {
-    if (typeof saveResumeAfterId === 'function' && item.id != null && item.id !== '') {
-      saveResumeAfterId(item.id, { sync: false });
-    }
-    if (typeof saveLastHomeCategoryNo === 'function' && categoryCatalog.no != null) {
-      saveLastHomeCategoryNo(categoryCatalog.no, { sync: false, clearResumeOnChange: false });
-    }
-    if (typeof scheduleUserSettingsSync === 'function') {
-      scheduleUserSettingsSync();
+    // カテゴリ毎：続き位置を同期（この ID の次から START）
+    if (typeof isCategoryResumeSyncMethod_ === 'function' && isCategoryResumeSyncMethod_()) {
+      if (typeof saveResumeAfterId === 'function' && item.id != null && item.id !== '') {
+        saveResumeAfterId(item.id, { sync: false });
+      }
+      if (typeof saveLastHomeCategoryNo === 'function' && categoryCatalog.no != null) {
+        saveLastHomeCategoryNo(categoryCatalog.no, { sync: false, clearResumeOnChange: false });
+      }
+      if (typeof scheduleUserSettingsSync === 'function') {
+        scheduleUserSettingsSync();
+      }
     }
   }
 
   // 解答読みON時は音声を先に開始し、シート更新は音声のネット取得完了後（上限あり）に回す
   var willAutoPlayAnswer = readToggle.answer && !updateMode.active;
   if (willAutoPlayAnswer) {
-    persistAnsStudyStatsAsync(item, stopwatch.elapsed, { deferNetwork: true });
+    if (!skipStats) {
+      persistAnsStudyStatsAsync(item, stopwatch.elapsed, { deferNetwork: true });
+    }
     playFieldAudio('answer', false, {
       onSettled: function() {
-        flushPendingAnsSheetPersist();
+        if (!skipStats) {
+          flushPendingAnsSheetPersist();
+        }
       }
     });
-  } else {
+  } else if (!skipStats) {
     persistAnsStudyStatsAsync(item, stopwatch.elapsed);
   }
 

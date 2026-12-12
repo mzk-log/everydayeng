@@ -10,7 +10,9 @@ var questionCursor = {
   index: 0,
   item: null, // 出題表示中の item（Ans は index 再参照しない）
   answerShown: false,
-  completed: [] // 完了した問題のインデックスを保存（灰色表示）
+  completed: [], // 完了した問題のインデックスを保存（灰色表示）
+  /** 3タップ連鎖で出題へ戻ったあと、次の Ans では学習回数等を再加算しない */
+  skipNextAnsStats: false
 };
 var learningTimer = {
   startTime: null,
@@ -77,7 +79,18 @@ var studyEnd = {
   iconTimer: null, // 完了メッセージアイコン表示用タイマー
   congratsCleared: false, // Next等でお祝い文言を空にしたか
   fieldsCollapsed: false, // 完了後カテゴリ切替で出題／解答／note を畳んだか
-  fieldsTimer: null // 出題ブロックフェード用タイマー
+  fieldsTimer: null, // 出題ブロックフェード用タイマー
+  /** カテゴリ毎完了：本文3タップ用。{ categoryNo, item }。Start／Plus／HOME／別カテゴリEndでクリア */
+  lastQuestionRedo: null,
+  /** 最終問やり直し時、開始案内を1回スキップ */
+  skipCategoryGuideOnce: false,
+  /** 完了画面3タップ：最終問を解答フェーズから開く */
+  openLastAnswerOnce: false
+};
+/** 学習中3タップ2段連鎖（先頭系のあと約1秒） */
+var bodyTripleChain = {
+  field: null, // 'question' | 'answer'
+  armedAt: 0
 };
 var isCategoryTransitionInProgress = false; // カテゴリ切替中か
 var COMPLETION_STUDY_FIELDS_FADE_MS = 250; // 出題ブロックのフェード時間
@@ -129,6 +142,7 @@ var fieldPlay = {
   userPaused: false, // 本文1タップ等の意図的一時停止（busy は維持・watchdog は止める）
   ansGate: false, // リスニング時：出題音声終了まで Ans 無効・計測待機
   resetTimer: false, // 出題読み自動再生終了後に計測をゼロリセットするか
+  skipNextQuestionAutoplay: false, // 完了3タップで解答から開くとき出題自動再生を1回スキップ
   // 自然終了直後：busy は解除しつつ、2＝最後の文／3＝先頭から 用に欄情報を残す
   endedReplay: null, // { field, silenceRegions, playbackRate, duration } | null
   pendingSeekMediaSec: null // 次の再生開始直後にシークするメディア秒
@@ -295,6 +309,7 @@ var FIELD_AUDIO_SILENCE_MERGE_WALL_SEC = 0.3; // 無音同士の間隔がこれ�
 var FIELD_AUDIO_MUTE_GATE_MS = 50; // シーク／一時停止／再開前後の無音ゲート（Android ノイズ対策）
 var LEARNING_GESTURE_MOVE_PX = 12; // 本文タップをスクロールと区別
 var LEARNING_BODY_DOUBLE_TAP_MS = 300; // 本文の1／2／3タップを分ける間隔
+var LEARNING_BODY_TRIPLE_CHAIN_MS = 2500; // 先頭系3タップの2段目（1回目確定→2回目確定。出題／開始案内）
 var GAS_UPDATE_MAX_ATTEMPTS = 5; // シート更新の最大試行回数（初回含む）
 var GAS_UPDATE_BASE_DELAY_MS = 700; // リトライの基本待機（指数バックオフ）
 var gasSheetUpdate = {

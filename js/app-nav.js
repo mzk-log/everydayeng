@@ -153,10 +153,121 @@ function handlePlusButtonClick() {
 /**
  * 学習完了時：現在カテゴリ／学習日優先セッションを再学習開始する
  */
+/**
+ * 完了画面3タップ用の最終問記憶を消す
+ */
+function clearLastQuestionRedoMemory_() {
+  if (typeof studyEnd === 'undefined' || !studyEnd) {
+    return;
+  }
+  studyEnd.lastQuestionRedo = null;
+  studyEnd.skipCategoryGuideOnce = false;
+  studyEnd.openLastAnswerOnce = false;
+}
+
+/**
+ * End 成功時：その回の学習順の最終問を記憶（カテゴリ毎）
+ */
+function rememberLastQuestionRedoFromSession_() {
+  if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
+    clearLastQuestionRedoMemory_();
+    return;
+  }
+  var items = categoryCatalog && categoryCatalog.items;
+  if (!items || !items.length || categoryCatalog.no == null || categoryCatalog.no === '') {
+    clearLastQuestionRedoMemory_();
+    return;
+  }
+  studyEnd.lastQuestionRedo = {
+    categoryNo: categoryCatalog.no,
+    item: items[items.length - 1]
+  };
+}
+
+/**
+ * カテゴリ毎完了画面：直前完走カテゴリの最終問を解答から開き直す（開始案内なし）。
+ * 続けて約2.5秒以内の3タップで設問フェーズへ（学習中の解答→出題連鎖と同じ）。
+ */
+function restartLastCompletedQuestionLearning_() {
+  if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
+    return;
+  }
+  if (!studyEnd || !studyEnd.done) {
+    return;
+  }
+  var mem = studyEnd.lastQuestionRedo;
+  if (!mem || mem.categoryNo == null || mem.categoryNo === '' || !mem.item) {
+    return;
+  }
+  // pirorin／当該カテゴリの終了案内中は何もしない。Next後の開始案内は止めて戻る
+  if (typeof isCompletionSfxPlaying_ === 'function' && isCompletionSfxPlaying_()) {
+    return;
+  }
+  if (typeof categoryAnnounce !== 'undefined' && categoryAnnounce &&
+      categoryAnnounce.playKind === 'end' &&
+      (categoryAnnounce.audio || categoryAnnounce.finish || categoryAnnounce.playing)) {
+    return;
+  }
+  if (typeof clearCompletionAnnounceReplay_ === 'function') {
+    clearCompletionAnnounceReplay_();
+  }
+  if (typeof stopCategoryAnnounce === 'function') {
+    stopCategoryAnnounce({ cancelPending: true });
+  }
+  releaseCurrentAudioElement();
+  fieldPlay.field = null;
+  if (typeof clearFieldEndedReplay_ === 'function') {
+    clearFieldEndedReplay_();
+  }
+  if (typeof clearBodyTripleChain_ === 'function') {
+    clearBodyTripleChain_();
+  }
+
+  var categoryNo = mem.categoryNo;
+  var item = mem.item;
+  categoryCatalog.no = categoryNo;
+  categoryCatalog.items = [item];
+  questionList.selected = [];
+
+  var learningSelect = dom.learningCategorySelect;
+  if (learningSelect) {
+    learningSelect.value = String(categoryNo);
+    if (typeof syncCustomCategorySelect === 'function') {
+      syncCustomCategorySelect(learningSelect);
+    }
+  }
+  var homeSelect = dom.categorySelect;
+  if (homeSelect) {
+    homeSelect.value = String(categoryNo);
+    if (typeof syncCustomCategorySelect === 'function') {
+      syncCustomCategorySelect(homeSelect);
+    }
+  }
+
+  hideCompletionListSection();
+  studyEnd.categoryNo = null;
+  studyEnd.durationSession = false;
+  studyEnd.lastDateSession = false;
+  studyEnd.categorySession = false;
+  studyEnd.browseStarted = false;
+  studyEnd.skipCategoryGuideOnce = true;
+  studyEnd.openLastAnswerOnce = true;
+  // 続き位置があると1問が落ちるのでクリア（Plus と同様）
+  if (typeof saveResumeAfterId === 'function') {
+    saveResumeAfterId(null, { sync: true });
+  }
+  // 記憶は Start／Plus／HOME まで残す（準備失敗時の再3タップ用）
+  startLearningAfterAudioPrepare({
+    playStartIfNoPrepare: false,
+    keepLastQuestionRedo: true
+  });
+}
+
 function restartCurrentCategoryLearning() {
   if (!studyEnd.done) {
     return;
   }
+  clearLastQuestionRedoMemory_();
   if (typeof clearCompletionAnnounceReplay_ === 'function') {
     clearCompletionAnnounceReplay_();
   }
@@ -868,6 +979,7 @@ function startLearningFromCompletion() {
     showError('データがありません。');
     return;
   }
+  clearLastQuestionRedoMemory_();
   if (typeof clearCompletionAnnounceReplay_ === 'function') {
     clearCompletionAnnounceReplay_();
   }
@@ -2201,6 +2313,7 @@ function presentCompletionCongratsMessage() {
 }
 
 function showCompletionMessage() {
+  rememberLastQuestionRedoFromSession_();
   playCompletionSfxThenCategoryEnd_();
   updateFieldEditPencils();
   scheduleAudioPrefetch();
@@ -2356,6 +2469,10 @@ function goToHome(options) {
   
   // 万一の抜け対策：再生中音声を停止してから遷移する
   cancelStartAudioPrepare_();
+  clearLastQuestionRedoMemory_();
+  if (typeof clearBodyTripleChain_ === 'function') {
+    clearBodyTripleChain_();
+  }
   if (typeof clearCategoryGuideWait_ === 'function') {
     clearCategoryGuideWait_();
   }
