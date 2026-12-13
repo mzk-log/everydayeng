@@ -102,15 +102,9 @@ function syncStartAudioPrepareUi() {
     done,
     total
   );
-  if (startButton) {
-    if (busy) {
-      if (startButton.textContent === 'START' || startButton.textContent === 'Start') {
-        startAudioPrepare.buttonLabel = startButton.textContent;
-      }
-      startButton.textContent = '準備中...';
-    } else if (startButton.textContent === '準備中...') {
-      startButton.textContent = startAudioPrepare.buttonLabel || 'START';
-    }
+  // 準備中も START／Start 文言はそのまま（無効化は updateStartButtonEnabled。進捗はバー側）
+  if (startButton && startButton.textContent === '準備中...') {
+    startButton.textContent = startAudioPrepare.buttonLabel || 'START';
   }
   if (typeof updateNavAnswerButton === 'function') {
     updateNavAnswerButton();

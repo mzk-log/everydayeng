@@ -10,13 +10,9 @@ var BACKGROUND_IMAGE_FILES = [
 // 学習完了メッセージの定数配列
 var COMPLETION_MESSAGES = [
   'Good job!',
-  'がんばってるじゃん！',
   'Excellent!',
-  'その調子！',
   'Well done!',
-  'すごいね！',
   'Great work!',
-  'いいよ！いいよ！',
   'Keep it up!'
 ];
 

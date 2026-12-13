@@ -516,14 +516,7 @@ function updateNavAnswerButton() {
   var navAnswerText = dom.navAnswerText;
   if (!navAnswerButton || !navAnswerText) return;
 
-  // Plus／次カテゴリ開始など、Start 表示条件外でも準備中は中央に出す（TOP と視覚を揃える）
-  if (startAudioPrepare && startAudioPrepare.busy) {
-    navAnswerText.textContent = '準備中...';
-    navAnswerText.classList.remove('blinking');
-    navAnswerButton.disabled = true;
-    navAnswerButton.title = '音声を準備しています';
-    return;
-  }
+  // 準備中も Ans／Next／Start／End の文言は維持し、末尾で無効化する（はみ出し防止）
 
   if (typeof isCategoryGuideAwaitingAdvance === 'function' && isCategoryGuideAwaitingAdvance()) {
     navAnswerText.textContent = 'Next';
@@ -536,10 +529,7 @@ function updateNavAnswerButton() {
     } else {
       navAnswerButton.removeAttribute('title');
     }
-    return;
-  }
-  
-  if (studyEnd.done) {
+  } else if (studyEnd.done) {
     if (shouldShowCompletionStartButton()) {
       navAnswerText.textContent = 'Start';
       navAnswerButton.disabled = isCategoryTransitionInProgress || isNavActionLockedByAudio();
@@ -590,10 +580,7 @@ function updateNavAnswerButton() {
         navAnswerButton.removeAttribute('title');
       }
     }
-    return;
-  }
-  
-  if (questionCursor.answerShown) {
+  } else if (questionCursor.answerShown) {
     // 最終問は End、それ以外は Next
     navAnswerText.textContent = isLastQuestionInCurrentFlow() ? 'End' : 'Next';
     navAnswerText.classList.remove('blinking');
@@ -604,18 +591,23 @@ function updateNavAnswerButton() {
       navAnswerButton.disabled = false;
       navAnswerButton.removeAttribute('title');
     }
-    return;
+  } else {
+    navAnswerText.textContent = 'Ans';
+    if (fieldPlay.ansGate || isNavActionLockedByAudio()) {
+      navAnswerText.classList.remove('blinking');
+      navAnswerButton.disabled = true;
+      navAnswerButton.title = '音声の再生が終わるまでお待ちください';
+    } else {
+      navAnswerText.classList.add('blinking');
+      navAnswerButton.disabled = false;
+      navAnswerButton.removeAttribute('title');
+    }
   }
-  
-  navAnswerText.textContent = 'Ans';
-  if (fieldPlay.ansGate || isNavActionLockedByAudio()) {
+
+  if (startAudioPrepare && startAudioPrepare.busy) {
     navAnswerText.classList.remove('blinking');
     navAnswerButton.disabled = true;
-    navAnswerButton.title = '音声の再生が終わるまでお待ちください';
-  } else {
-    navAnswerText.classList.add('blinking');
-    navAnswerButton.disabled = false;
-    navAnswerButton.removeAttribute('title');
+    navAnswerButton.title = '音声を準備しています';
   }
 }
 
