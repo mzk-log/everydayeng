@@ -986,33 +986,50 @@ function displayQuestion() {
   var plusButton = dom.plusButton;
   if (plusButton) plusButton.disabled = true;
   
-  // 出題読みトグルON、またはリスニング練習モード時は出題を自動再生
+  // 設問番号案内のあと、出題読みON／リスニング時は出題を自動再生
   if (fieldPlay.skipNextQuestionAutoplay) {
     fieldPlay.skipNextQuestionAutoplay = false;
     fieldPlay.resetTimer = false;
     fieldPlay.ansGate = false;
-  } else if ((readToggle.question || isListeningQuestion) && effectiveQuestion && !isImageUrl(effectiveQuestion)) {
-    if (!isListeningQuestion && readToggle.question) {
-      fieldPlay.resetTimer = true;
+  } else {
+    var shouldPlayQ = (readToggle.question || isListeningQuestion) &&
+      effectiveQuestion && !isImageUrl(effectiveQuestion);
+    var shouldAnnounceIndex = !studyEnd.done &&
+      categoryCatalog.items && categoryCatalog.items.length > 0;
+    if (shouldAnnounceIndex || shouldPlayQ) {
+      if (!isListeningQuestion && shouldPlayQ && readToggle.question) {
+        fieldPlay.resetTimer = true;
+      }
+      setTimeout(function() {
+        var currentItem = getCurrentLearningItem();
+        if (!currentItem || questionCursor.answerShown) {
+          fieldPlay.resetTimer = false;
+          if (fieldPlay.ansGate) releaseListeningAnsGate();
+          return;
+        }
+        var text = getEffectiveQuestion(currentItem);
+        var playQ = shouldPlayQ && text && !isImageUrl(text);
+        function afterNoQuestionAudio() {
+          if (fieldPlay.ansGate) {
+            releaseListeningAnsGate();
+          } else {
+            fieldPlay.resetTimer = false;
+          }
+        }
+        if (typeof playQuestionIndexAnnounceThen_ === 'function') {
+          playQuestionIndexAnnounceThen_({
+            playQuestion: playQ,
+            onSettled: playQ ? null : afterNoQuestionAudio
+          });
+        } else if (playQ) {
+          playFieldAudio('question');
+        } else {
+          afterNoQuestionAudio();
+        }
+      }, 250);
+    } else if (fieldPlay.ansGate) {
+      releaseListeningAnsGate();
     }
-    setTimeout(function() {
-      var currentItem = getCurrentLearningItem();
-      if (!currentItem || questionCursor.answerShown) {
-        fieldPlay.resetTimer = false;
-        if (fieldPlay.ansGate) releaseListeningAnsGate();
-        return;
-      }
-      var text = getEffectiveQuestion(currentItem);
-      if (text && !isImageUrl(text)) {
-        playFieldAudio('question');
-      } else if (fieldPlay.ansGate) {
-        releaseListeningAnsGate();
-      } else {
-        fieldPlay.resetTimer = false;
-      }
-    }, 250);
-  } else if (fieldPlay.ansGate) {
-    releaseListeningAnsGate();
   }
   
   // 次の問題をプリロード（バックグラウンドで非同期実行）
@@ -1208,13 +1225,24 @@ function returnToQuestionPhaseFromAnswerChain_() {
     refreshLearningIdbStatusUi();
   }
 
-  if ((readToggle.question || isListeningQuestion) && effectiveQuestion && !isImageUrl(effectiveQuestion) &&
-      typeof playFieldAudio === 'function') {
+  var playQ = (readToggle.question || isListeningQuestion) &&
+    effectiveQuestion && !isImageUrl(effectiveQuestion);
+  function afterNoQuestionAudio() {
+    if (fieldPlay.ansGate && typeof releaseListeningAnsGate === 'function') {
+      releaseListeningAnsGate();
+    } else {
+      fieldPlay.resetTimer = false;
+    }
+  }
+  if (typeof playQuestionIndexAnnounceThen_ === 'function') {
+    playQuestionIndexAnnounceThen_({
+      playQuestion: playQ,
+      onSettled: playQ ? null : afterNoQuestionAudio
+    });
+  } else if (playQ && typeof playFieldAudio === 'function') {
     playFieldAudio('question', false);
-  } else if (fieldPlay.ansGate && typeof releaseListeningAnsGate === 'function') {
-    releaseListeningAnsGate();
   } else {
-    fieldPlay.resetTimer = false;
+    afterNoQuestionAudio();
   }
 }
 

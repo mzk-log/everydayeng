@@ -928,12 +928,17 @@ function tryReplayLastSentenceAfterEnded_() {
 
 /**
  * 終了直後の3タップ：その欄を先頭から再生
+ * 出題欄は設問番号案内のあと出題を再生する
  * @returns {boolean}
  */
 function tryReplayFieldFromStartAfterEnded_() {
   var er = fieldPlay.endedReplay;
   if (!er || !er.field) {
     return false;
+  }
+  if (er.field === 'question' && typeof playQuestionIndexAnnounceThen_ === 'function') {
+    playQuestionIndexAnnounceThen_({ playQuestion: true });
+    return true;
   }
   playFieldAudio(er.field, false);
   return true;
@@ -5589,7 +5594,7 @@ var categoryAnnounce = {
   completionReplayKind: null,
   completionReplayCategoryNo: null,
   // 再生中の種別（開始案内割り込み判定用）
-  playKind: null, // 'guide' | 'end' | null
+  playKind: null, // 'guide' | 'end' | 'index' | null
   playing: false // 取得待ち〜再生完了まで true（タップロック用）
 };
 
@@ -5644,10 +5649,81 @@ function isEnglishCategoryGuidePhrase_(phrase) {
 }
 
 /**
+ * 開始案内／設問番号用の問数（カテゴリ全問。再開・List選択の残り件数は使わない）
+ * getItemsForCategoryFromLocal／getCycleItemsForCategory は音声OFF時の
+ * filterItemsForAudioDownloadMode → セット完成判定 → 本関数へ戻るため使わない
  * @param {Object|null} cat
+ * @returns {number}
+ */
+function countQuestionsForCategoryAnnounce_(cat) {
+  if (!cat || cat.no == null || cat.no === '') {
+    return 0;
+  }
+  // 準備判定を経由しない生件数（循環呼び出し防止）。session の items は使わない
+  var raw = (typeof getCategoryStudyItemsSorted_ === 'function')
+    ? getCategoryStudyItemsSorted_(cat.no)
+    : [];
+  if (raw.length > 0) {
+    if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod() &&
+        typeof filterCycleStudyItems === 'function') {
+      return filterCycleStudyItems(raw).length;
+    }
+    return raw.length;
+  }
+  var n = Number(cat.count);
+  return (isFinite(n) && n > 0) ? n : 0;
+}
+
+/**
+ * 設問番号案内の絶対位置（カテゴリ内）。再開後もシート順の何問目か
+ * @param {Object|null} cat
+ * @returns {{index1: number, total: number}}
+ */
+function resolveQuestionIndexAnnouncePosition_(cat) {
+  var total = countQuestionsForCategoryAnnounce_(cat);
+  var item = (typeof getCurrentLearningItem === 'function')
+    ? getCurrentLearningItem()
+    : (categoryCatalog.items && categoryCatalog.items[questionCursor.index]) || null;
+  var raw = (cat && typeof getCategoryStudyItemsSorted_ === 'function')
+    ? getCategoryStudyItemsSorted_(cat.no)
+    : [];
+  if (raw.length > 0 &&
+      typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod() &&
+      typeof filterCycleStudyItems === 'function') {
+    raw = filterCycleStudyItems(raw);
+  }
+  var index1 = 0;
+  if (item && item.id != null && raw.length) {
+    var i;
+    for (i = 0; i < raw.length; i++) {
+      if (raw[i] && String(raw[i].id) === String(item.id)) {
+        index1 = i + 1;
+        break;
+      }
+    }
+  }
+  if (!(index1 > 0) && item && item.no != null && item.no !== '') {
+    var byNo = Math.floor(Number(item.no));
+    if (byNo > 0) {
+      index1 = byNo;
+    }
+  }
+  if (!(index1 > 0)) {
+    index1 = questionCursor.index + 1;
+  }
+  if (!(total > 0)) {
+    total = (categoryCatalog.items && categoryCatalog.items.length) || 0;
+  }
+  return { index1: index1, total: total };
+}
+
+/**
+ * @param {Object|null} cat
+ * @param {{questionCount?: number}} [options]
  * @returns {string}
  */
-function buildCategoryGuideText_(cat) {
+function buildCategoryGuideText_(cat, options) {
+  options = options || {};
   if (!cat) {
     return '';
   }
@@ -5661,10 +5737,154 @@ function buildCategoryGuideText_(cat) {
   var order = (typeof getCategoryOrderSortValue === 'function')
     ? getCategoryOrderSortValue(cat)
     : (cat.no != null ? cat.no : '');
+  var n = options.questionCount;
+  if (n == null || !isFinite(Number(n)) || Number(n) < 0) {
+    n = countQuestionsForCategoryAnnounce_(cat);
+  }
+  n = Math.floor(Number(n));
   if (isEnglishCategoryAnnounceVisible_(visible)) {
+    if (n > 0) {
+      return 'Category. ' + order + '. ' + raw + '. ' + n + ' questions.';
+    }
     return 'Category. ' + order + '. ' + raw;
   }
+  if (n > 0) {
+    return 'カテゴリ。' + order + '。' + raw + '。' + n + '問。';
+  }
   return 'カテゴリ。' + order + '。' + raw;
+}
+
+/**
+ * 設問番号案内用の整数の日本語読み（1〜9999。分数の「ぶん」向けに濁音規則付き）
+ * @param {number} n
+ * @returns {string}
+ */
+function japaneseIntegerYomiForAnnounce_(n) {
+  n = Math.floor(Number(n));
+  if (!(n >= 1) || n > 9999) {
+    return '';
+  }
+  var dig = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+  function under100(x) {
+    if (x <= 0) {
+      return '';
+    }
+    if (x < 10) {
+      return dig[x];
+    }
+    var t = Math.floor(x / 10);
+    var o = x % 10;
+    var ts = (t === 1) ? 'じゅう' : (dig[t] + 'じゅう');
+    return ts + (o ? dig[o] : '');
+  }
+  function under1000(x) {
+    if (x < 100) {
+      return under100(x);
+    }
+    var h = Math.floor(x / 100);
+    var r = x % 100;
+    var hs;
+    if (h === 1) {
+      hs = 'ひゃく';
+    } else if (h === 3) {
+      hs = 'さんびゃく';
+    } else if (h === 6) {
+      hs = 'ろっぴゃく';
+    } else if (h === 8) {
+      hs = 'はっぴゃく';
+    } else {
+      hs = dig[h] + 'ひゃく';
+    }
+    return hs + under100(r);
+  }
+  if (n < 1000) {
+    return under1000(n);
+  }
+  var th = Math.floor(n / 1000);
+  var rest = n % 1000;
+  var ths;
+  if (th === 1) {
+    ths = 'せん';
+  } else if (th === 3) {
+    ths = 'さんぜん';
+  } else if (th === 8) {
+    ths = 'はっせん';
+  } else {
+    ths = dig[th] + 'せん';
+  }
+  return ths + under1000(rest);
+}
+
+/**
+ * 設問直前の番号案内（英語枠／日本語枠はカテゴリ名に合わせる）
+ * 日本語はひらがな本文（「はちぶんのいち。」）で読み上げ、数字＋「分の」の誤読を避ける
+ * @param {Object|null} cat
+ * @param {number} index1 1始まり（カテゴリ内絶対位置）
+ * @param {number} total カテゴリ全問数
+ * @returns {string}
+ */
+function buildQuestionIndexAnnounceText_(cat, index1, total) {
+  var i = Math.floor(Number(index1));
+  var n = Math.floor(Number(total));
+  if (!(i > 0) || !(n > 0)) {
+    return '';
+  }
+  var raw = cat ? String(cat.name || cat.category || '').trim() : '';
+  var visible = (typeof categoryVisibleName_ === 'function')
+    ? categoryVisibleName_(raw)
+    : raw;
+  if (!visible || isEnglishCategoryAnnounceVisible_(visible)) {
+    return 'Question ' + i + ' of ' + n + '.';
+  }
+  var nYomi = japaneseIntegerYomiForAnnounce_(n);
+  var iYomi = japaneseIntegerYomiForAnnounce_(i);
+  if (!nYomi || !iYomi) {
+    return n + '分の' + i + '。';
+  }
+  return nYomi + 'ぶんの' + iYomi + '。';
+}
+
+/**
+ * 設問番号案内のあと、必要なら出題を再生する。
+ * @param {{playQuestion?: boolean, forceRefresh?: boolean, seekToMediaSec?: *, onSettled?: function(): void}} [options]
+ *   playQuestion 省略時 true
+ */
+function playQuestionIndexAnnounceThen_(options) {
+  options = options || {};
+  var playQuestion = options.playQuestion !== false;
+  var cat = (typeof findCatalogCategory_ === 'function')
+    ? findCatalogCategory_(categoryCatalog.no)
+    : null;
+  var pos = resolveQuestionIndexAnnouncePosition_(cat);
+  var text = buildQuestionIndexAnnounceText_(cat, pos.index1, pos.total);
+  function afterIndex() {
+    if (playQuestion && typeof playFieldAudio === 'function') {
+      playFieldAudio('question', !!options.forceRefresh, {
+        seekToMediaSec: options.seekToMediaSec,
+        onSettled: options.onSettled
+      });
+      return;
+    }
+    if (typeof options.onSettled === 'function') {
+      options.onSettled();
+    }
+  }
+  if (!text || categoryCatalog.no == null || categoryCatalog.no === '' ||
+      typeof playCategoryPhrase_ !== 'function') {
+    afterIndex();
+    return;
+  }
+  playCategoryPhrase_(text, categoryCatalog.no, {
+    kind: 'index',
+    saveDrive: false,
+    markHeard: false,
+    onDone: function(reason) {
+      if (reason === 'abort') {
+        return;
+      }
+      afterIndex();
+    }
+  });
 }
 
 /**
@@ -5958,6 +6178,8 @@ function fetchCategoryGuideFromNet_(phrase, categoryNo, voice, speed, gen, optio
     audioPrefetch.playBlocked = true;
   }
   var isEndPhrase = options && options.kind === 'end';
+  var isIndexPhrase = options && options.kind === 'index';
+  var isBodyKeyPhrase = isEndPhrase || isIndexPhrase;
   function useContent(audioContent, fromDrive) {
     if (gen !== categoryAnnounce.generation) {
       return;
@@ -5966,11 +6188,11 @@ function fetchCategoryGuideFromNet_(phrase, categoryNo, voice, speed, gen, optio
       finish('fail');
       return;
     }
-    // 「終わり」は案内安定キー cg_ に書かない（本文キーの Mem／IdB のみ）
-    var audioData = isEndPhrase
+    // 「終わり」・設問番号は案内安定キー cg_ に書かない（本文キーの Mem／IdB のみ）
+    var audioData = isBodyKeyPhrase
       ? saveAudioToCache(phrase, audioContent, voice, speed)
       : rememberCategoryGuideAudio_(phrase, audioContent, voice, speed, categoryNo);
-    if (!isEndPhrase && options.saveDrive && !fromDrive) {
+    if (!isBodyKeyPhrase && options.saveDrive && !fromDrive) {
       saveCategoryGuideDriveAudio_(categoryNo, audioContent, voice, speed, phrase);
     }
     if (options.silent) {
@@ -6032,16 +6254,18 @@ function fetchCategoryGuideFromNet_(phrase, categoryNo, voice, speed, gen, optio
 
 /**
  * カテゴリ案内／「終わり」を再生する。
- * kind:'end' は案内安定キー cg_ を使わず、本文キーの Mem／IdB／TTS のみ。
+ * kind:'end'|'index' は案内安定キー cg_ を使わず、本文キーの Mem／IdB／TTS のみ。
  * @param {string} text
  * @param {string|number} categoryNo
- * @param {{kind?: 'guide'|'end', saveDrive?: boolean, silent?: boolean, forceRefresh?: boolean, markHeard?: boolean, forEdit?: boolean, onDone?: function(string): void}} [options]
+ * @param {{kind?: 'guide'|'end'|'index', saveDrive?: boolean, silent?: boolean, forceRefresh?: boolean, markHeard?: boolean, forEdit?: boolean, onDone?: function(string): void}} [options]
  */
 function playCategoryPhrase_(text, categoryNo, options) {
   options = options || {};
   var phrase = normalizeTextForTTS(text || '');
   var done = typeof options.onDone === 'function' ? options.onDone : function() {};
   var isEndPhrase = options.kind === 'end';
+  var isIndexPhrase = options.kind === 'index';
+  var isBodyKeyPhrase = isEndPhrase || isIndexPhrase;
   if (!phrase || categoryNo == null || String(categoryNo) === '' || phrase.length > TTS_TEXT_MAX_LENGTH) {
     done('skip');
     return;
@@ -6049,7 +6273,7 @@ function playCategoryPhrase_(text, categoryNo, options) {
   if (categoryAnnounce.finish || categoryAnnounce.audio || categoryAnnounce.playing) {
     stopCategoryAnnounce({ cancelPending: true });
   }
-  categoryAnnounce.playKind = isEndPhrase ? 'end' : 'guide';
+  categoryAnnounce.playKind = isEndPhrase ? 'end' : (isIndexPhrase ? 'index' : 'guide');
   categoryAnnounce.playing = !options.silent;
   stopCurrentAudioPlayback({
     keepCategoryAnnounce: true,
@@ -6109,7 +6333,8 @@ function playCategoryPhrase_(text, categoryNo, options) {
     if (reason === 'ended' && options.markHeard) {
       categoryAnnounce.heard = { no: String(categoryNo), text: phrase };
     }
-    if (categoryAnnounce.playKind === (isEndPhrase ? 'end' : 'guide')) {
+    if (categoryAnnounce.playKind === 'end' || categoryAnnounce.playKind === 'index' ||
+        categoryAnnounce.playKind === 'guide') {
       categoryAnnounce.playKind = null;
     }
     categoryAnnounce.playing = false;
@@ -6158,7 +6383,8 @@ function playCategoryPhrase_(text, categoryNo, options) {
         startCategoryAnnouncePlayback_(idbResult.audioData, gen, finish);
         return;
       }
-      if (!isAudioDownloadEnabled()) {
+      // 設問番号・終了案内は音声DL OFF でもその場 TTS（無音スキップしない）
+      if (!isAudioDownloadEnabled() && !isBodyKeyPhrase) {
         finish(options.forEdit ? 'fail' : 'skip');
         return;
       }
@@ -6168,8 +6394,8 @@ function playCategoryPhrase_(text, categoryNo, options) {
       afterIdb(null);
       return;
     }
-    if (isEndPhrase) {
-      // 「終わり」は cg_（案内全文）を読まない
+    if (isBodyKeyPhrase) {
+      // 終了案内・設問番号は cg_（案内全文）を読まない
       getCachedAudioFromIdb(phrase, voice, speed, afterIdb);
       return;
     }

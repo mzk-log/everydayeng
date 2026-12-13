@@ -1430,7 +1430,7 @@ function isCompletionSfxPlaying_() {
 }
 
 /**
- * 開始案内または終了案内の再生中か（取得待ち含む）
+ * 開始案内・終了案内・設問番号案内の再生中か（取得待ち含む）
  * @returns {boolean}
  */
 function isCategoryAnnouncePlaying_() {
@@ -1440,7 +1440,8 @@ function isCategoryAnnouncePlaying_() {
   if (categoryAnnounce.playing) {
     return true;
   }
-  if (categoryAnnounce.playKind !== 'guide' && categoryAnnounce.playKind !== 'end') {
+  if (categoryAnnounce.playKind !== 'guide' && categoryAnnounce.playKind !== 'end' &&
+      categoryAnnounce.playKind !== 'index') {
     return false;
   }
   return !!(categoryAnnounce.audio || categoryAnnounce.finish);
