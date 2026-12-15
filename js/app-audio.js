@@ -1656,7 +1656,7 @@ function processGasAudioFetchQueue() {
         });
         return;
       }
-      if (prepJob && prepJob.kind === 'categoryEnd') {
+      if (prepJob && (prepJob.kind === 'categoryEnd' || prepJob.kind === 'questionIndex')) {
         prefetchOneCategoryEnd_(prepJob, signal, generation, function() {
           noteStudyAudioPrepareProgressStep_();
           afterPrep();
@@ -2886,7 +2886,86 @@ function getCategoryStudyItemsSorted_(categoryNo) {
 }
 
 /**
+ * 設問番号案内の IdB ジョブ（本文キー。Drive 非対象）
+ * @param {Object|null} cat
+ * @param {Object|null} item
+ * @param {number} index1
+ * @param {number} total
+ * @param {{focus?: boolean}} [options]
+ * @returns {Object|null}
+ */
+function buildQuestionIndexAnnounceJob_(cat, item, index1, total, options) {
+  options = options || {};
+  if (!cat || !item || !(index1 > 0) || !(total > 0)) {
+    return null;
+  }
+  if (typeof buildQuestionIndexAnnounceText_ !== 'function') {
+    return null;
+  }
+  var text = buildQuestionIndexAnnounceText_(cat, index1, total);
+  var phrase = normalizeTextForTTS(text || '');
+  if (!phrase || phrase.length > TTS_TEXT_MAX_LENGTH) {
+    return null;
+  }
+  var voice = (typeof getAudioVoice === 'function') ? getAudioVoice('question') : AUDIO_VOICE_DEFAULT;
+  var speed = AUDIO_SPEED_FIXED;
+  return {
+    kind: 'questionIndex',
+    categoryNo: cat.no,
+    itemId: item.id,
+    text: phrase,
+    voice: voice,
+    speed: speed,
+    idbId: audioIdbRecordId(phrase + '_' + voice + '_' + speed),
+    focus: !!options.focus
+  };
+}
+
+/**
+ * 問題に対応する設問番号案内が IdB にあるか
+ * @param {Object|null} item
+ * @returns {boolean}
+ */
+function isQuestionIndexAnnounceIdbReadyForItem_(item) {
+  if (!item) {
+    return true;
+  }
+  if (!audioStock.idbInventoryReady) {
+    return false;
+  }
+  var catNo = item.category_no != null ? item.category_no : resolveItemCategoryNo(item);
+  var cat = (typeof findCatalogCategory_ === 'function')
+    ? findCatalogCategory_(catNo)
+    : (typeof findCategoryByNo === 'function' ? findCategoryByNo(catNo) : null);
+  var items = getCategoryStudyItemsSorted_(catNo);
+  var total = items.length;
+  if (!(total > 0)) {
+    return true;
+  }
+  var index1 = 0;
+  var i;
+  for (i = 0; i < items.length; i++) {
+    if (items[i] && String(items[i].id) === String(item.id)) {
+      index1 = i + 1;
+      break;
+    }
+  }
+  if (!(index1 > 0) && item.no != null && item.no !== '') {
+    index1 = Math.floor(Number(item.no)) || 0;
+  }
+  if (!(index1 > 0)) {
+    return true;
+  }
+  var job = buildQuestionIndexAnnounceJob_(cat, item, index1, total);
+  if (!job) {
+    return true;
+  }
+  return !!(audioStock.idbIds && audioStock.idbIds[job.idbId]);
+}
+
+/**
  * カテゴリ内の準備進捗（連番。分母＝問題数）
+ * 各問は設問番号案内＋出題・解答。先頭に開始案内・末尾に終了案内
  * @param {Object} cat
  * @returns {{ready: number, target: number, setComplete: boolean, checking: boolean}}
  */
@@ -2907,6 +2986,7 @@ function getCategoryPrepProgressCounts_(cat) {
   for (i = 0; i < items.length; i++) {
     var isFirst = i === 0;
     var isLast = i === items.length - 1;
+    // isStudyItemQaIdbReady に設問番号案内＋出題・解答を含む
     if (!isStudyItemQaIdbReady(items[i])) {
       break;
     }
@@ -2927,7 +3007,7 @@ function getCategoryPrepProgressCounts_(cat) {
 }
 
 /**
- * 学習セット（開始案内＋全問出題・解答＋終了案内）が IdB で完成しているか
+ * 学習セット（開始案内＋各問の番号案内・出題・解答＋終了案内）が IdB で完成しているか
  * @param {Object} cat
  * @returns {boolean}
  */
@@ -2982,6 +3062,9 @@ function isStudyItemQaIdbReady(item) {
     return false;
   }
   if (!audioStock.idbInventoryReady) {
+    return false;
+  }
+  if (!isQuestionIndexAnnounceIdbReadyForItem_(item)) {
     return false;
   }
   return getStudyItemMissingAudioFields(item, { idbOnly: true }).length === 0;
@@ -3550,11 +3633,14 @@ function saveAudioToCache(text, audioContent, voiceGender, speed) {
 
 /** 空行（段落）マーカー。GAS Gas_Tts.gs の TTS_PARA_MARK_ と同一（キャッシュキー整合） */
 var TTS_PARA_MARK = '\uE000';
+/** 引用符マーカー。GAS Gas_Tts.gs の TTS_QUOTE_BREAK_MARK_ と同一（キャッシュキー整合） */
+var TTS_QUOTE_BREAK_MARK = '\uE001';
 
 /**
  * TTS用にテキストを正規化（GAS normalizeTextForTTS と同じ規則）
  * - 空行は段落マーカーとして残す（GAS 側 SSML では 1.2s break＝普通再生で約 0.6s）
  * - 単一改行・特殊空白はスペースへ。連続スペースは1つに
+ * - 二重引用符は引用マーカーへ（GAS 側 SSML では 150ms break。"quote" 読み防止）
  */
 function normalizeTextForTTS(text) {
   if (!text || typeof text !== 'string') {
@@ -3564,10 +3650,13 @@ function normalizeTextForTTS(text) {
   normalized = normalized.replace(/\n[ \t\u3000]*\n+/g, TTS_PARA_MARK);
   normalized = normalized.replace(/[\u3000\u0009\u000A\u000D\u00A0\u2000-\u200B\u2028\u2029]/g, ' ');
   normalized = normalized.replace(/ +/g, ' ');
+  normalized = normalized.replace(/[\u0022\u201C\u201D\u201E\u201F]/g, TTS_QUOTE_BREAK_MARK);
+  normalized = normalized.replace(new RegExp(TTS_QUOTE_BREAK_MARK + '+', 'g'), TTS_QUOTE_BREAK_MARK);
   normalized = normalized.replace(new RegExp(TTS_PARA_MARK + '+', 'g'), TTS_PARA_MARK);
   normalized = normalized.replace(new RegExp(' +' + TTS_PARA_MARK, 'g'), TTS_PARA_MARK);
   normalized = normalized.replace(new RegExp(TTS_PARA_MARK + ' +', 'g'), TTS_PARA_MARK);
   normalized = normalized.replace(new RegExp('^' + TTS_PARA_MARK + '+|' + TTS_PARA_MARK + '+$', 'g'), '');
+  normalized = normalized.replace(new RegExp('^' + TTS_QUOTE_BREAK_MARK + '+|' + TTS_QUOTE_BREAK_MARK + '+$', 'g'), '');
   normalized = normalized.replace(/^ +| +$/g, '');
   return normalized;
 }
@@ -4304,6 +4393,39 @@ function collectCategoryGuidePrefetchJobs_() {
 }
 
 /**
+ * 設問番号案内の先読み（Drive 無し。ON時 TTS）
+ * @returns {Array<Object>}
+ */
+function collectQuestionIndexPrefetchJobs_() {
+  var cats = (typeof getConfigurableCategories === 'function') ? getConfigurableCategories() : [];
+  var focusNo = '';
+  var cross = (typeof isCrossCategoryQuestionMethod === 'function') && isCrossCategoryQuestionMethod();
+  if (!cross && categoryCatalog && categoryCatalog.no != null && categoryCatalog.no !== '') {
+    focusNo = String(categoryCatalog.no);
+  }
+  var jobs = [];
+  var ci;
+  for (ci = 0; ci < cats.length; ci++) {
+    var cat = cats[ci];
+    if (!cat || cat.no == null || String(cat.no) === '') {
+      continue;
+    }
+    var items = getCategoryStudyItemsSorted_(cat.no);
+    var total = items.length;
+    var ii;
+    for (ii = 0; ii < items.length; ii++) {
+      var job = buildQuestionIndexAnnounceJob_(cat, items[ii], ii + 1, total, {
+        focus: focusNo !== '' && String(cat.no) === focusNo
+      });
+      if (job) {
+        jobs.push(job);
+      }
+    }
+  }
+  return jobs;
+}
+
+/**
  * 「終わり」の先読み（Drive 無し。ON時 TTS。出題・解答の idbReady/target には入れない）
  * @returns {Array<{kind: string, categoryNo: *, text: string, voice: string, speed: string, idbId: string, focus: boolean}>}
  */
@@ -4347,7 +4469,9 @@ function collectCategoryEndPrefetchJobs_() {
  * @returns {boolean}
  */
 function categoryGuidePrefetchPending_() {
-  var jobs = collectCategoryGuidePrefetchJobs_().concat(collectCategoryEndPrefetchJobs_());
+  var jobs = collectCategoryGuidePrefetchJobs_()
+    .concat(collectCategoryEndPrefetchJobs_())
+    .concat(collectQuestionIndexPrefetchJobs_());
   var i;
   for (i = 0; i < jobs.length; i++) {
     var job = jobs[i];
@@ -4409,20 +4533,30 @@ function scheduleAudioPrefetch() {
     return;
   }
   clearAudioPrefetchRecheck_();
-  // カテゴリ単位：開始案内 → 問… → 終了案内。希望ONを前に
+  // カテゴリ単位：開始案内 →（各問）番号案内・出題・解答 → 終了案内。希望ONを前に
   var qaJobs = collectAudioPrefetchJobs();
   audioStock.idbTarget = qaJobs.length;
   var guideJobs = collectCategoryGuidePrefetchJobs_();
   var endJobs = collectCategoryEndPrefetchJobs_();
+  var indexJobs = collectQuestionIndexPrefetchJobs_();
   var guideByCat = {};
   var endByCat = {};
   var qaByCat = {};
+  var indexByCat = {};
   var gi;
   for (gi = 0; gi < guideJobs.length; gi++) {
     guideByCat[String(guideJobs[gi].categoryNo)] = guideJobs[gi];
   }
   for (gi = 0; gi < endJobs.length; gi++) {
     endByCat[String(endJobs[gi].categoryNo)] = endJobs[gi];
+  }
+  for (gi = 0; gi < indexJobs.length; gi++) {
+    var ij = indexJobs[gi];
+    var iCat = String(ij.categoryNo);
+    if (!indexByCat[iCat]) {
+      indexByCat[iCat] = [];
+    }
+    indexByCat[iCat].push(ij);
   }
   for (gi = 0; gi < qaJobs.length; gi++) {
     var qj = qaJobs[gi];
@@ -4487,11 +4621,38 @@ function scheduleAudioPrefetch() {
       return (Number(a.item && a.item.no) || 0) - (Number(b.item && b.item.no) || 0) ||
         ((a.field === 'answer') - (b.field === 'answer'));
     });
-    var qi;
-    for (qi = 0; qi < qlist.length; qi++) {
-      qlist[qi].priority = band + 1 + qi * 0.01;
-      jobs.push(qlist[qi]);
+    var indexList = indexByCat[ckey] || [];
+    var indexByItemId = {};
+    var ix;
+    for (ix = 0; ix < indexList.length; ix++) {
+      if (indexList[ix] && indexList[ix].itemId != null) {
+        indexByItemId[String(indexList[ix].itemId)] = indexList[ix];
+      }
     }
+    var qi;
+    var lastItemId = '';
+    var subPri = 1;
+    for (qi = 0; qi < qlist.length; qi++) {
+      var itemId = qlist[qi].item && qlist[qi].item.id != null
+        ? String(qlist[qi].item.id)
+        : '';
+      if (itemId && itemId !== lastItemId && indexByItemId[itemId]) {
+        indexByItemId[itemId].priority = band + subPri;
+        jobs.push(indexByItemId[itemId]);
+        delete indexByItemId[itemId];
+        subPri += 0.01;
+        lastItemId = itemId;
+      }
+      qlist[qi].priority = band + subPri;
+      jobs.push(qlist[qi]);
+      subPri += 0.01;
+    }
+    // QA が無いカテゴリ向けに残った番号案内も積む
+    Object.keys(indexByItemId).forEach(function(idKey) {
+      indexByItemId[idKey].priority = band + subPri;
+      jobs.push(indexByItemId[idKey]);
+      subPri += 0.01;
+    });
     if (endByCat[ckey]) {
       endByCat[ckey].priority = band + 50;
       jobs.push(endByCat[ckey]);
@@ -4522,7 +4683,7 @@ function scheduleAudioPrefetch() {
         prefetchOneCategoryGuide_(job, signal, generation, done);
         return;
       }
-      if (job.kind === 'categoryEnd') {
+      if (job.kind === 'categoryEnd' || job.kind === 'questionIndex') {
         prefetchOneCategoryEnd_(job, signal, generation, done);
         return;
       }
@@ -4899,7 +5060,37 @@ function synthesizeTtsAudioContent_(text, voiceGender, speed, signal) {
 }
 
 /**
- * Start前準備：カテゴリの開始案内・終了案内を準備キューへ（欠けている分だけ）
+ * Start前準備キューへ1ジョブを積む（欠けている分だけ）
+ * @param {Object|null} job
+ * @returns {number} 追加した数（0 or 1）
+ */
+function pushStudyAudioPrepareJob_(job) {
+  if (!job || !job.idbId) {
+    return 0;
+  }
+  if (audioStock.idbIds && audioStock.idbIds[job.idbId]) {
+    return 0;
+  }
+  if (getCachedAudio(job.text, job.voice, job.speed)) {
+    if (job.kind === 'categoryGuide') {
+      ensureCategoryGuidePersistedToIdb_(job);
+    } else {
+      ensureAudioPersistedToIdb_(job.text, job.voice, job.speed);
+    }
+    return 0;
+  }
+  var q;
+  for (q = 0; q < studyAudioPrepare.queue.length; q++) {
+    if (studyAudioPrepare.queue[q] && studyAudioPrepare.queue[q].idbId === job.idbId) {
+      return 0;
+    }
+  }
+  studyAudioPrepare.queue.push(job);
+  return 1;
+}
+
+/**
+ * Start前準備：カテゴリの開始案内・終了案内・全問の設問番号案内を準備キューへ（欠けている分だけ）
  * @param {string|number} categoryNo
  * @returns {number} 追加したジョブ数
  */
@@ -4914,35 +5105,11 @@ function enqueueCategoryGuideEndPrepare_(categoryNo) {
   var voice = (typeof getAudioVoice === 'function') ? getAudioVoice('question') : AUDIO_VOICE_DEFAULT;
   var speed = AUDIO_SPEED_FIXED;
   var added = 0;
-  function pushJob(job) {
-    if (!job || !job.idbId) {
-      return;
-    }
-    if (audioStock.idbIds && audioStock.idbIds[job.idbId]) {
-      return;
-    }
-    if (getCachedAudio(job.text, job.voice, job.speed)) {
-      if (job.kind === 'categoryGuide') {
-        ensureCategoryGuidePersistedToIdb_(job);
-      } else {
-        ensureAudioPersistedToIdb_(job.text, job.voice, job.speed);
-      }
-      return;
-    }
-    var q;
-    for (q = 0; q < studyAudioPrepare.queue.length; q++) {
-      if (studyAudioPrepare.queue[q] && studyAudioPrepare.queue[q].idbId === job.idbId) {
-        return;
-      }
-    }
-    studyAudioPrepare.queue.push(job);
-    added += 1;
-  }
   var guideText = buildCategoryGuideText_(cat);
   if (guideText) {
     var gPhrase = normalizeTextForTTS(guideText);
     if (gPhrase && gPhrase.length <= TTS_TEXT_MAX_LENGTH) {
-      pushJob({
+      added += pushStudyAudioPrepareJob_({
         kind: 'categoryGuide',
         categoryNo: cat.no,
         text: gPhrase,
@@ -4953,11 +5120,18 @@ function enqueueCategoryGuideEndPrepare_(categoryNo) {
       });
     }
   }
+  var items = getCategoryStudyItemsSorted_(cat.no);
+  var total = items.length;
+  var ii;
+  for (ii = 0; ii < items.length; ii++) {
+    var indexJob = buildQuestionIndexAnnounceJob_(cat, items[ii], ii + 1, total, { focus: true });
+    added += pushStudyAudioPrepareJob_(indexJob);
+  }
   var endText = typeof buildCategoryEndText_ === 'function' ? buildCategoryEndText_(cat) : '';
   if (endText) {
     var ePhrase = normalizeTextForTTS(endText);
     if (ePhrase && ePhrase.length <= TTS_TEXT_MAX_LENGTH) {
-      pushJob({
+      added += pushStudyAudioPrepareJob_({
         kind: 'categoryEnd',
         categoryNo: cat.no,
         text: ePhrase,
@@ -5171,6 +5345,7 @@ function prepareStudyItemsAudio(items, onDone, options) {
         : resolveItemCategoryNo(list[i]));
       if (cno != null && !seenCat[String(cno)]) {
         seenCat[String(cno)] = true;
+        // 開始案内・当該カテゴリ全問の番号案内・終了案内
         total += enqueueCategoryGuideEndPrepare_(cno);
       }
     }
