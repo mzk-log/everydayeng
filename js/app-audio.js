@@ -3637,10 +3637,50 @@ var TTS_PARA_MARK = '\uE000';
 var TTS_QUOTE_BREAK_MARK = '\uE001';
 
 /**
+ * 読み上げ本文中の二重引用符だけを引用マーカーへ（表示用の「」は対象外）
+ * GAS replaceQuotesInSpokenTextForTts_ と同じ規則
+ * @param {string} s
+ * @returns {string}
+ */
+function replaceQuotesInSpokenTextForTts_(s) {
+  return String(s || '').replace(/[\u0022\u201C\u201D\u201E\u201F]/g, TTS_QUOTE_BREAK_MARK);
+}
+
+/**
+ * phoneme／lang タグ構文は残し、タグ外と内側本文だけ引用置換（GAS 同名関数と同一）
+ * 属性の " まで置換すると SSML 変換でタグが壊れ less/greater than になる
+ * @param {string} text
+ * @returns {string}
+ */
+function replaceQuotesOutsideTtsMarkup_(text) {
+  var re = new RegExp(
+    '<phoneme\\s+alphabet="yomigana"\\s+ph="([^"]*)">([\\s\\S]*?)<\\/phoneme>' +
+      '|<lang\\s+xml:lang="en-US">([\\s\\S]*?)<\\/lang>',
+    'g'
+  );
+  var out = '';
+  var last = 0;
+  var match;
+  while ((match = re.exec(text)) !== null) {
+    out += replaceQuotesInSpokenTextForTts_(text.substring(last, match.index));
+    if (match[3] != null) {
+      out += '<lang xml:lang="en-US">' + replaceQuotesInSpokenTextForTts_(match[3]) + '</lang>';
+    } else {
+      out += '<phoneme alphabet="yomigana" ph="' + match[1] + '">' +
+        replaceQuotesInSpokenTextForTts_(match[2]) + '</phoneme>';
+    }
+    last = match.index + match[0].length;
+  }
+  out += replaceQuotesInSpokenTextForTts_(text.substring(last));
+  return out;
+}
+
+/**
  * TTS用にテキストを正規化（GAS normalizeTextForTTS と同じ規則）
  * - 空行は段落マーカーとして残す（GAS 側 SSML では 1.2s break＝普通再生で約 0.6s）
  * - 単一改行・特殊空白はスペースへ。連続スペースは1つに
  * - 二重引用符は引用マーカーへ（GAS 側 SSML では 150ms break。"quote" 読み防止）
+ * - phoneme／lang の属性引用符は置換しない（タグ破損→less/greater than 防止）
  */
 function normalizeTextForTTS(text) {
   if (!text || typeof text !== 'string') {
@@ -3650,7 +3690,7 @@ function normalizeTextForTTS(text) {
   normalized = normalized.replace(/\n[ \t\u3000]*\n+/g, TTS_PARA_MARK);
   normalized = normalized.replace(/[\u3000\u0009\u000A\u000D\u00A0\u2000-\u200B\u2028\u2029]/g, ' ');
   normalized = normalized.replace(/ +/g, ' ');
-  normalized = normalized.replace(/[\u0022\u201C\u201D\u201E\u201F]/g, TTS_QUOTE_BREAK_MARK);
+  normalized = replaceQuotesOutsideTtsMarkup_(normalized);
   normalized = normalized.replace(new RegExp(TTS_QUOTE_BREAK_MARK + '+', 'g'), TTS_QUOTE_BREAK_MARK);
   normalized = normalized.replace(new RegExp(TTS_PARA_MARK + '+', 'g'), TTS_PARA_MARK);
   normalized = normalized.replace(new RegExp(' +' + TTS_PARA_MARK, 'g'), TTS_PARA_MARK);
