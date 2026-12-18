@@ -206,12 +206,13 @@ function bindLearningBodyGestures() {
         return;
       }
       if (count === 3) {
-        return;
-      }
-      if (count === 2) {
+        // 案内待ちの開始案内聞き直し（Title 短押しと同じ。2タップは何もしない）
         if (typeof replayCategoryGuideFromWait_ === 'function') {
           replayCategoryGuideFromWait_(false);
         }
+        return;
+      }
+      if (count === 2) {
         return;
       }
       if (count >= 1) {
