@@ -2511,9 +2511,16 @@ function migrateLocalStorageAudioToIdb() {
  */
 function putAudioIdbRecord(record, onDone) {
   var done = typeof onDone === 'function' ? onDone : function() {};
+  // 同期でカウンタを上げ、準備完了判定が Mem 先行で走らないようにする
+  noteStudyAudioIdbWriteBegin_();
+  function finishPut(ok) {
+    // markAudioIdbIdReady_ 等を先に走らせてから準備待ちを進める
+    done(!!ok);
+    noteStudyAudioIdbWriteEnd_();
+  }
   openAudioIdb().then(function(db) {
     if (!db || !record || !record.id) {
-      done(false);
+      finishPut(false);
       return;
     }
     evictAudioIdbIfNeeded(record.byteLength || 0, function() {
@@ -2526,7 +2533,7 @@ function putAudioIdbRecord(record, onDone) {
             return;
           }
           settled = true;
-          done(!!ok);
+          finishPut(!!ok);
         }
         tx.oncomplete = function() {
           finish(true);
@@ -2538,10 +2545,27 @@ function putAudioIdbRecord(record, onDone) {
           finish(false);
         };
       } catch (e) {
-        done(false);
+        finishPut(false);
       }
     });
+  }).catch(function() {
+    finishPut(false);
   });
+}
+
+/**
+ * Start／追加の準備完了を IdB put 完了まで遅らせる
+ */
+function noteStudyAudioIdbWriteBegin_() {
+  studyAudioPrepare.pendingIdbWrites = (studyAudioPrepare.pendingIdbWrites || 0) + 1;
+}
+
+/**
+ * IdB put 終了。残が 0 なら準備待ちコールバックを進める
+ */
+function noteStudyAudioIdbWriteEnd_() {
+  studyAudioPrepare.pendingIdbWrites = Math.max(0, (studyAudioPrepare.pendingIdbWrites || 0) - 1);
+  notifyStudyAudioPrepareMaybeIdle_();
 }
 
 /**
@@ -5272,15 +5296,17 @@ function flushStudyAudioPrepareQueue_() {
 }
 
 /**
- * 音声準備が動いているか
+ * 音声準備が動いているか（キュー／実行中／IdB 書込中）
  * @returns {boolean}
  */
 function isStudyAudioPrepareBusy() {
-  return studyAudioPrepare.queue.length > 0 || !!studyAudioPrepare.activeItemId;
+  return studyAudioPrepare.queue.length > 0 ||
+    !!studyAudioPrepare.activeItemId ||
+    (studyAudioPrepare.pendingIdbWrites || 0) > 0;
 }
 
 /**
- * 準備キューが空になったら待ちコールバックを実行
+ * 準備キューが空かつ IdB 書込が終わったら待ちコールバックを実行
  */
 function notifyStudyAudioPrepareMaybeIdle_() {
   if (isStudyAudioPrepareBusy()) {

@@ -292,25 +292,36 @@ function startLearningAfterAudioPrepare(options) {
     }
     ensureStartPrepareGateUp_();
     // Start 直前で再集計済みのため、prepare 側の二重走査は避ける
+    // （prepare 完了は IdB put 待ち込み。ここでも再集計してから完成判定）
     prepareStudyItemsAudio(items, function() {
       if (isStartGateCancelled_()) {
         // キャンセル済み：自動 Start しない
         return;
       }
-      clearStartPrepareGateUi_();
-      var catAfter = (typeof findCategoryByNo === 'function' && categoryCatalog.no != null)
-        ? findCategoryByNo(categoryCatalog.no)
-        : currentCat;
-      if (catAfter && typeof isCategoryLearningSetComplete === 'function' &&
-          !isCategoryLearningSetComplete(catAfter)) {
-        if (typeof playLostSfx === 'function') {
-          playLostSfx(1);
+      function finishStartPrepareGate_() {
+        if (isStartGateCancelled_()) {
+          return;
         }
-        showError('音声の準備に失敗しました。再度 START するか、通信環境を確認してください。');
+        clearStartPrepareGateUi_();
+        var catAfter = (typeof findCategoryByNo === 'function' && categoryCatalog.no != null)
+          ? findCategoryByNo(categoryCatalog.no)
+          : currentCat;
+        if (catAfter && typeof isCategoryLearningSetComplete === 'function' &&
+            !isCategoryLearningSetComplete(catAfter)) {
+          if (typeof playLostSfx === 'function') {
+            playLostSfx(1);
+          }
+          showError('音声の準備に失敗しました。再度 START するか、通信環境を確認してください。');
+          return;
+        }
+        // 準備あり：学習開始直前に start（押下時は鳴らさない）
+        playStartSfxThenStartLearning_(startLearning);
+      }
+      if (typeof refreshAudioIdbStats === 'function') {
+        refreshAudioIdbStats(finishStartPrepareGate_);
         return;
       }
-      // 準備あり：学習開始直前に start（押下時は鳴らさない）
-      playStartSfxThenStartLearning_(startLearning);
+      finishStartPrepareGate_();
     }, { skipIdbRefresh: true });
   }
 

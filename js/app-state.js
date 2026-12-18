@@ -192,6 +192,7 @@ var studyAudioPrepare = {
   queue: [], // { item, text, voice, speed, field, idbId }
   activeItemId: '', // いま実行中の問題 ID（追加保存後準備の追跡用）
   waiters: [], // 準備アイドル待ちコールバック
+  pendingIdbWrites: 0, // IdB put 中（Mem先行で完成判定しないため）
   progressActive: false, // 追加画面の進捗バー表示中
   progressTotal: 0,
   progressDone: 0
