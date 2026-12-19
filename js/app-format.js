@@ -295,7 +295,8 @@ function formatIsoDateTimeToYearMonth(isoString) {
 }
 
 /**
- * 出題／解答の表示用。読み指定の phoneme／英語 lang タグを外し、中の文字だけ返す
+ * 出題／解答の表示用。読み指定の phoneme／英語 lang タグを外し、中の文字だけ返す。
+ * 対話本文の先頭 Speakers 行は出さない（You: 等のラベルは残す）。
  * @param {*} text
  * @returns {string}
  */
@@ -305,6 +306,7 @@ function studyFieldDisplayText(text) {
     return match.replace(/^<phoneme\b[^>]*>/i, '').replace(/<\/phoneme>$/i, '');
   });
   source = source.replace(/<lang\s+xml:lang="en-US">([\s\S]*?)<\/lang>/gi, '$1');
+  source = source.replace(/^\s*Speakers:[^\r\n]*(?:\r\n|\n|\r)?/, '');
   return source;
 }
 
