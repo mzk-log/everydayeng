@@ -1803,7 +1803,7 @@ tr:last-child td {
 .list-table td {
   white-space: pre-line;
   display: table-cell;
-  vertical-align: middle;
+  vertical-align: top;
 }
 
 .list-table tbody td.list-col-study-count,

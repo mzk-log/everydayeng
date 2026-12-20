@@ -1172,8 +1172,14 @@ function syncVisibleCategoriesAfterIdbChange() {
     refreshVisibleCategoriesRuntimeUi();
     return;
   }
-  // 指紋が同じでも、集計前に空になった List を完成後の内容へ戻す
-  reloadHomeCategoryListFromLocal_();
+  // 指紋が同じでも、空 List は載せ直す。行があるときは赤表示だけ更新してちらつきを防ぐ
+  if (typeof homeListNeedsFullReload === 'function' && homeListNeedsFullReload()) {
+    reloadHomeCategoryListFromLocal_();
+    return;
+  }
+  if (typeof refreshHomeListQaAudioLackClasses === 'function') {
+    refreshHomeListQaAudioLackClasses();
+  }
 }
 
 /**
@@ -1800,8 +1806,17 @@ function refreshHomeCategoryAudioDlUi() {
     }
     syncCustomCategorySelect(select);
   }
-  if (typeof displayHomeList === 'function' && !studyEnd.done) {
-    displayHomeList();
+  if (studyEnd.done) {
+    return;
+  }
+  if (typeof homeListNeedsFullReload === 'function' && homeListNeedsFullReload()) {
+    if (typeof displayHomeList === 'function') {
+      displayHomeList();
+    }
+    return;
+  }
+  if (typeof refreshHomeListQaAudioLackClasses === 'function') {
+    refreshHomeListQaAudioLackClasses();
   }
 }
 

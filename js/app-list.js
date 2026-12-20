@@ -200,6 +200,41 @@ function appendHomeListSideCell(row, content) {
 }
 
 /**
+ * HOME List の行数が出題配列と違うときだけ作り直しが必要
+ * @returns {boolean}
+ */
+function homeListNeedsFullReload() {
+  var tableBody = dom.listTableBody;
+  if (!tableBody) {
+    return true;
+  }
+  var items = categoryCatalog.items || [];
+  return tableBody.querySelectorAll('tr').length !== items.length;
+}
+
+/**
+ * HOME List の赤表示だけ更新する。表は作り直さない
+ */
+function refreshHomeListQaAudioLackClasses() {
+  var tableBody = dom.listTableBody;
+  if (!tableBody) {
+    return;
+  }
+  var items = categoryCatalog.items || [];
+  var rows = tableBody.querySelectorAll('tr');
+  if (rows.length !== items.length) {
+    return;
+  }
+  var i;
+  for (i = 0; i < items.length; i++) {
+    var lack = !!(audioStock && audioStock.idbInventoryReady &&
+      typeof isStudyItemQaIdbReady === 'function' &&
+      !isStudyItemQaIdbReady(items[i]));
+    rows[i].classList.toggle('is-qa-audio-lack', lack);
+  }
+}
+
+/**
  * HOME の List。左が実効出題側、右が実効解答側（入替えONで左右入替）
  */
 function displayHomeList() {
