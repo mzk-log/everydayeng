@@ -295,14 +295,16 @@ function bindLearningBodyGestures() {
       }
       if (state === 'L2' || state === 'L9' || state === 'L11' || state === 'L12h') {
         if (typeof replayCategoryAnnounceFromWaitTap_ === 'function') {
-          replayCategoryAnnounceFromWaitTap_(tripleSteps);
+          // 待ちの3タップは最初から。連続3タップは現行どおり
+          replayCategoryAnnounceFromWaitTap_(0);
         }
         armBodyTripleChain_(state === 'L2' || state === 'L12h' ? 'L1' : (state === 'L9' ? 'L8' : 'L10'));
         return;
       }
       if (state === 'L5' || state === 'L7') {
         if (typeof tryReplayFieldWaitTap_ === 'function') {
-          tryReplayFieldWaitTap_(tripleSteps);
+          // 待ちの3タップは最初から。設問番号案内は読まない
+          tryReplayFieldWaitTap_(0);
         } else {
           replayFieldFromBodyDoubleTap_();
         }

@@ -7082,7 +7082,7 @@ function tryRewindPlayingCategoryAnnounce_(steps) {
 }
 
 /**
- * 待ちでの案内聞き直し。stepsFromEnd=1 は最後の区切り、2 はさらに前
+ * 待ちでの案内聞き直し。stepsFromEnd=0 は最初から、1 は最後の区切り
  * @param {number} stepsFromEnd
  * @returns {boolean}
  */
@@ -7103,17 +7103,16 @@ function replayCategoryAnnounceFromWaitTap_(stepsFromEnd) {
     rate = 2;
   }
   var steps = Number(stepsFromEnd);
-  if (!(isFinite(steps) && steps >= 1)) {
-    steps = 1;
-  }
-  if (er && er.silenceRegions && er.silenceRegions.length && isFinite(dur) && dur > 0) {
-    startAt = findPrevSilenceStart_(er.silenceRegions, dur, rate, steps);
-  } else if (isFinite(dur) && dur > 0) {
-    var mediaDelta = getFieldAudioRewindMediaSec_({
-      playbackRate: rate,
-      duration: dur
-    });
-    startAt = (dur <= mediaDelta * steps) ? 0 : (dur - mediaDelta * steps);
+  if (isFinite(steps) && steps >= 1) {
+    if (er && er.silenceRegions && er.silenceRegions.length && isFinite(dur) && dur > 0) {
+      startAt = findPrevSilenceStart_(er.silenceRegions, dur, rate, steps);
+    } else if (isFinite(dur) && dur > 0) {
+      var mediaDelta = getFieldAudioRewindMediaSec_({
+        playbackRate: rate,
+        duration: dur
+      });
+      startAt = (dur <= mediaDelta * steps) ? 0 : (dur - mediaDelta * steps);
+    }
   }
   categoryAnnounce.pendingSeekMediaSec = startAt;
   playCategoryPhrase_(last.text, last.categoryNo, {
@@ -7126,7 +7125,8 @@ function replayCategoryAnnounceFromWaitTap_(stepsFromEnd) {
 }
 
 /**
- * 終了直後の出題／解答を、末尾から steps 個前の区切りで再生する
+ * 終了直後の出題／解答を再生する。stepsFromEnd=0 は最初から、1 は最後の区切り
+ * 設問番号案内は読まない
  * @param {number} stepsFromEnd
  * @returns {boolean}
  */
@@ -7142,18 +7142,17 @@ function tryReplayFieldWaitTap_(stepsFromEnd) {
     rate = 1;
   }
   var steps = Number(stepsFromEnd);
-  if (!(isFinite(steps) && steps >= 1)) {
-    steps = 1;
-  }
   var startAt = 0;
-  if (er.silenceRegions && er.silenceRegions.length && isFinite(dur) && dur > 0) {
-    startAt = findPrevSilenceStart_(er.silenceRegions, dur, rate, steps);
-  } else if (isFinite(dur) && dur > 0) {
-    var mediaDelta = getFieldAudioRewindMediaSec_({
-      playbackRate: rate,
-      duration: dur
-    });
-    startAt = (dur <= mediaDelta * steps) ? 0 : (dur - mediaDelta * steps);
+  if (isFinite(steps) && steps >= 1) {
+    if (er.silenceRegions && er.silenceRegions.length && isFinite(dur) && dur > 0) {
+      startAt = findPrevSilenceStart_(er.silenceRegions, dur, rate, steps);
+    } else if (isFinite(dur) && dur > 0) {
+      var mediaDelta = getFieldAudioRewindMediaSec_({
+        playbackRate: rate,
+        duration: dur
+      });
+      startAt = (dur <= mediaDelta * steps) ? 0 : (dur - mediaDelta * steps);
+    }
   }
   playFieldAudio(field, false, { seekToMediaSec: startAt });
   return true;
