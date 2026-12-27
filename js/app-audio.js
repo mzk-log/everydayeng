@@ -7967,7 +7967,7 @@ function wasStartGuideFullyHeard_(cat, text) {
 
 /**
  * 効果音のあと、開始案内の行き先を表の当該行に合わせる。
- * 両方オンかつ聞き済み：TOP は再再生せず L2 待ち。L11／L12／Retry は設問番号案内へ。
+ * 両方オンかつ聞き済み：開始案内は再再生せず設問番号案内へ。
  * どちらかオフなら開始案内も待ちもせず1問目へ。
  * @param {Object|null} cat
  * @param {function(): void} showFirst
@@ -7987,15 +7987,10 @@ function playCategoryGuideThen_(cat, showFirst) {
     ? studyEnd.startGuidePath
     : 'top';
   var heard = wasStartGuideFullyHeard_(cat, text);
-  // L11、または L12／Retry で聞き済み：開始案内は再再生せず設問番号案内へ
-  if (path === 'l11' || ((path === 'l12' || path === 'retry') && heard)) {
+  // L11、または TOP／L12／Retry で聞き済み：開始案内は再再生せず設問番号案内へ
+  if (path === 'l11' || ((path === 'top' || path === 'l12' || path === 'retry') && heard)) {
     categoryAnnounce.heard = null;
     show();
-    return;
-  }
-  // TOP で開始案内を聞き済み：再再生せず L2 待ち
-  if (path === 'top' && heard) {
-    enterCategoryGuideWait_(cat, show);
     return;
   }
   enterCategoryGuideWait_(cat, show);
