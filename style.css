@@ -823,102 +823,6 @@
   opacity: 1;
 }
 
-/* 出題設定（入替え・リスニング）ボタン */
-.practice-setting-button {
-  min-width: 48px;
-  height: 36px;
-  padding: 0 10px;
-  border: 2px solid #ddd;
-  background-color: #fff;
-  color: #333;
-  font-size: 14px;
-  font-weight: 500;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.practice-setting-button:hover {
-  background-color: #f5f5f5;
-  border-color: #999;
-}
-
-.practice-setting-button:active {
-  background-color: #e0e0e0;
-}
-
-.practice-setting-button-active {
-  background-color: #4CAF50 !important;
-  color: #fff !important;
-  border-color: #4CAF50 !important;
-}
-
-.practice-setting-button-active:hover {
-  background-color: #45a049 !important;
-  border-color: #45a049 !important;
-}
-
-/* 出題方法（ラジオ） */
-.question-method-radios {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.question-method-radio {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: #333;
-  cursor: pointer;
-  line-height: 1.45;
-  padding: 2px 0;
-}
-
-.question-method-radio input[type="radio"] {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  flex-shrink: 0;
-  accent-color: #4CAF50;
-  cursor: pointer;
-}
-
-/* 学習画面中：出題方法は変更不可 */
-#questionMethodSettingItem.is-locked {
-  opacity: 0.55;
-}
-
-#questionMethodSettingItem.is-locked .question-method-radio {
-  cursor: not-allowed;
-  color: #888;
-}
-
-#questionMethodSettingItem.is-locked .question-method-radio input[type="radio"] {
-  cursor: not-allowed;
-}
-
-.question-method-mode-label {
-  font-size: 16px;
-  font-weight: bold;
-  color: #333;
-  margin: 3px 0;
-  line-height: 1.45;
-}
-
-.cycle-category-label {
-  font-size: 15px;
-  font-weight: bold;
-  color: #333;
-  margin: 2px 0 6px;
-  line-height: 1.45;
-  white-space: pre-line;
-}
-
 .add-study-title-chips {
   display: flex;
   flex-wrap: wrap;
@@ -2735,14 +2639,6 @@ tr:last-child td {
 .toggle-button.active {
   background-color: #4CAF50;
   border-color: #4CAF50;
-}
-
-/* リスニング練習中：出題読みON固定（黒背景で操作不可を明示） */
-.toggle-button.active.is-locked {
-  background-color: #000;
-  border-color: #000;
-  opacity: 1;
-  cursor: not-allowed;
 }
 
 .toggle-slider {
@@ -4983,8 +4879,7 @@ textarea.is-tts-too-long {
     padding: 0 6px !important;
   }
 
-  .audio-speed-button,
-  .practice-setting-button {
+  .audio-speed-button {
     min-width: 32px !important;
     height: 32px !important;
     font-size: 13px !important;

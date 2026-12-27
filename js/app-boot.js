@@ -48,20 +48,18 @@ window.onload = function() {
   setBackgroundImage();
   setButtonImages();
   
-  // 出題設定（入替え・リスニング）を読み込み
-  if (typeof loadCycleSlotStateFromLocal === 'function') {
-    loadCycleSlotStateFromLocal();
+  if (typeof applyQuestionMethodModeUi === 'function') {
+    applyQuestionMethodModeUi();
   }
-  loadPracticeSettings();
+  if (typeof updateLearningLockedSideMenuControls === 'function') {
+    updateLearningLockedSideMenuControls();
+  }
   
   // 音声設定（声・速さ）を読み込み、メニュー表示に反映
   loadAudioSettings();
   
   // 出題読み／解答読みトグルを読み込み
   loadReadToggles();
-  
-  // トグルボタンの初期状態を設定（リスニングON時は出題読みON固定・解答読みON）
-  syncQuestionToggleForListeningMode();
 
   // ヘッダー：フロント版表示
   syncAppHeaderVersionDisplay();

@@ -65,13 +65,7 @@ function refreshEditedFieldDisplay(item, text) {
   if (updateMode.displayTarget === 'question') {
     var questionText = dom.questionText;
     if (questionText) {
-      var effectiveQuestion = getEffectiveQuestion(item);
-      var isListeningQuestion = isListeningModeEnabled() && effectiveQuestion && !isImageUrl(effectiveQuestion);
-      if (isListeningQuestion && !questionCursor.answerShown) {
-        questionText.textContent = LISTENING_PLACEHOLDER_TEXT;
-      } else {
-        displayImageOrText(questionText, effectiveQuestion);
-      }
+      displayImageOrText(questionText, getEffectiveQuestion(item));
       questionText.style.display = '';
     }
     if (typeof refreshLearningIdbStatusUi === 'function') {

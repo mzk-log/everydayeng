@@ -35,27 +35,29 @@ function clearBodyTripleChain_() {
     return;
   }
   bodyTripleChain.field = null;
+  bodyTripleChain.state = null;
   bodyTripleChain.armedAt = 0;
 }
 
-function armBodyTripleChain_(field) {
+function armBodyTripleChain_(state) {
   if (typeof bodyTripleChain === 'undefined' || !bodyTripleChain) {
     return;
   }
-  if (field !== 'question' && field !== 'answer') {
+  if (!state) {
     clearBodyTripleChain_();
     return;
   }
-  bodyTripleChain.field = field;
+  bodyTripleChain.field = null;
+  bodyTripleChain.state = state;
   bodyTripleChain.armedAt = Date.now();
 }
 
 /**
- * 先頭系連鎖がまだ有効か（1回目確定から LEARNING_BODY_TRIPLE_CHAIN_MS）
+ * 連続3タップがまだ有効か（1回目確定から LEARNING_BODY_TRIPLE_CHAIN_MS）
  * @returns {boolean}
  */
 function isBodyTripleChainArmed_() {
-  if (typeof bodyTripleChain === 'undefined' || !bodyTripleChain || !bodyTripleChain.field) {
+  if (typeof bodyTripleChain === 'undefined' || !bodyTripleChain || !bodyTripleChain.state) {
     return false;
   }
   var windowMs = (typeof LEARNING_BODY_TRIPLE_CHAIN_MS === 'number')
@@ -68,7 +70,7 @@ function isBodyTripleChainArmed_() {
 }
 
 /**
- * 先頭系3タップの窓内2回目：解答→出題／出題→開始案内
+ * 連続3タップの2回目：一つ前の再生状態へ戻す
  * @returns {boolean}
  */
 function tryConsumeBodyTripleChainSecond_() {
@@ -76,37 +78,97 @@ function tryConsumeBodyTripleChainSecond_() {
     clearBodyTripleChain_();
     return false;
   }
-  var field = bodyTripleChain.field;
+  var state = bodyTripleChain.state;
   clearBodyTripleChain_();
-  if (field === 'answer') {
-    // 出題フェーズへ戻し、再 Ans（解答再生）できるようにする
-    if (typeof returnToQuestionPhaseFromAnswerChain_ === 'function') {
-      returnToQuestionPhaseFromAnswerChain_();
-    } else if (typeof playFieldAudio === 'function') {
-      playFieldAudio('question', false);
-    }
-    return true;
-  }
-  if (field === 'question') {
-    if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
-      return true;
-    }
-    var cat = (typeof findCatalogCategory_ === 'function')
-      ? findCatalogCategory_(categoryCatalog.no)
-      : null;
-    var text = (typeof buildCategoryGuideText_ === 'function')
-      ? buildCategoryGuideText_(cat)
-      : '';
-    if (!cat || !text || typeof playCategoryPhrase_ !== 'function') {
-      return true;
-    }
-    playCategoryPhrase_(text, cat.no, {
-      saveDrive: true,
-      markHeard: false
-    });
-    return true;
+  if (typeof runContinuousTripleChain_ === 'function') {
+    return !!runContinuousTripleChain_(state);
   }
   return false;
+}
+
+/**
+ * いまのタップ状態（表の T/L）
+ * @returns {string}
+ */
+function detectTapPlayState_() {
+  var screen1 = dom.screen1;
+  var onTop = !!(screen1 && screen1.classList.contains('active'));
+  var announceOn = (typeof isCategoryAnnounceSessionActive_ === 'function' &&
+    isCategoryAnnounceSessionActive_()) ||
+    (typeof categoryAnnounce !== 'undefined' && categoryAnnounce && categoryAnnounce.playing);
+  var playKind = (typeof categoryAnnounce !== 'undefined' && categoryAnnounce)
+    ? categoryAnnounce.playKind
+    : null;
+  if (onTop) {
+    if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
+      return 'T2';
+    }
+    if (announceOn && playKind === 'guide') {
+      return 'T1';
+    }
+    return 'T0';
+  }
+  if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
+    return 'L0';
+  }
+  if (announceOn) {
+    if (playKind === 'index') {
+      return 'L3';
+    }
+    if (playKind === 'end') {
+      return 'L8';
+    }
+    if (playKind === 'guide') {
+      if (typeof studyEnd !== 'undefined' && studyEnd && studyEnd.done &&
+          studyEnd.browseStarted && studyEnd.afterL9Next) {
+        return 'L10';
+      }
+      return 'L1';
+    }
+  }
+  if (typeof fieldPlay !== 'undefined' && fieldPlay && fieldPlay.field &&
+      typeof isFieldHtmlAudioPlaying_ === 'function' &&
+      isFieldHtmlAudioPlaying_(fieldPlay.field)) {
+    return fieldPlay.field === 'answer' ? 'L6' : 'L4';
+  }
+  if (typeof isCategoryGuideAwaitingAdvance === 'function' && isCategoryGuideAwaitingAdvance()) {
+    if (typeof studyEnd !== 'undefined' && studyEnd && studyEnd.done && studyEnd.browseStarted) {
+      return (studyEnd.afterL9Next && isCompletionStartGuideHeard_()) ? 'L11' : 'L12';
+    }
+    return 'L2';
+  }
+  if (typeof studyEnd !== 'undefined' && studyEnd && studyEnd.done) {
+    if (studyEnd.browseStarted) {
+      if (studyEnd.afterL9Next && isCompletionStartGuideHeard_()) {
+        return 'L11';
+      }
+      return isCompletionStartGuideHeard_() ? 'L12h' : 'L12';
+    }
+    return 'L9';
+  }
+  if (questionCursor && questionCursor.answerShown) {
+    return 'L7';
+  }
+  return 'L5';
+}
+
+function isCompletionStartGuideHeard_() {
+  var cat = (typeof findCatalogCategory_ === 'function')
+    ? findCatalogCategory_(categoryCatalog.no)
+    : null;
+  var text = (typeof buildCategoryGuideText_ === 'function')
+    ? buildCategoryGuideText_(cat)
+    : '';
+  return typeof wasStartGuideFullyHeard_ === 'function' && wasStartGuideFullyHeard_(cat, text);
+}
+
+function areBodyTapsEnabled_() {
+  return typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn();
+}
+
+function isPrepareCancelTapAllowed_() {
+  var state = detectTapPlayState_();
+  return state === 'T2' || state === 'L0';
 }
 
 function bindLearningBodyGestures() {
@@ -175,7 +237,21 @@ function bindLearningBodyGestures() {
     if (!isLearningScreenActive() || updateMode.active) {
       return;
     }
-    // 効果音／waiting／開始・終了案内再生中：1〜3無効、4＝キャンセルHOME
+    // どちらかオフ：本文タップは数えない。L0 の4タップだけ開始中止
+    if (!areBodyTapsEnabled_() && !isPrepareCancelTapAllowed_()) {
+      return;
+    }
+    if (!areBodyTapsEnabled_() && isPrepareCancelTapAllowed_()) {
+      if (count >= 4) {
+        if (typeof cancelUiEffectOrPrepareThenHome_ === 'function') {
+          cancelUiEffectOrPrepareThenHome_();
+        } else {
+          goToHome({ sfx: 'home' });
+        }
+      }
+      return;
+    }
+    // 効果音／waiting：1〜3無効、4＝キャンセルHOME
     if (typeof isUiEffectTapLockActive_ === 'function' && isUiEffectTapLockActive_()) {
       if (count >= 4) {
         if (typeof cancelUiEffectOrPrepareThenHome_ === 'function') {
@@ -186,124 +262,97 @@ function bindLearningBodyGestures() {
       }
       return;
     }
-    if (typeof isCategoryGuideAwaitingAdvance === 'function' && isCategoryGuideAwaitingAdvance()) {
-      // 開始案内再生中は上のロックで弾く。ここは再生後の無音待ち用
-      if (typeof isCategoryAnnouncePlaying_ === 'function' && isCategoryAnnouncePlaying_()) {
-        if (count >= 4) {
-          if (typeof cancelUiEffectOrPrepareThenHome_ === 'function') {
-            cancelUiEffectOrPrepareThenHome_();
-          } else {
-            goToHome({ sfx: 'home' });
-          }
-        }
-        return;
-      }
-      if (count >= 4) {
-        if (typeof clearCategoryGuideWait_ === 'function') {
-          clearCategoryGuideWait_();
-        }
-        goToHome({ sfx: 'home' });
-        return;
-      }
-      if (count === 3) {
-        // 案内待ちの開始案内聞き直し（Title 短押しと同じ。2タップは何もしない）
-        if (typeof replayCategoryGuideFromWait_ === 'function') {
-          replayCategoryGuideFromWait_(false);
-        }
-        return;
-      }
-      if (count === 2) {
-        return;
-      }
-      if (count >= 1) {
-        if (typeof advanceFromCategoryGuideWait_ === 'function') {
-          advanceFromCategoryGuideWait_();
-        }
-      }
-      return;
-    }
     if (count >= 4) {
       clearBodyTripleChain_();
+      if (typeof clearCategoryGuideWait_ === 'function') {
+        clearCategoryGuideWait_();
+      }
       stopCategoryAnnounce({ cancelPending: true });
       goToHome({ sfx: 'home' });
       return;
     }
+    var state = detectTapPlayState_();
+    var tripleSteps = (typeof FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE === 'number')
+      ? FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE
+      : 4;
     if (count === 3) {
-      // カテゴリ毎完了画面：最終問やり直し（Plus全問再学習は下ナビのみ）
-      if (typeof studyEnd !== 'undefined' && studyEnd && studyEnd.done) {
-        clearBodyTripleChain_();
-        if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
-          // 学習日優先・解答時間優先：中央ボタン1回
-          handleNavAnswerButtonClick();
-          return;
-        }
-        // pirorin／終了案内中の抑止は restartLastCompletedQuestionLearning_ 側。
-        // Next後の開始案内中は止めて最終解答へ戻せる。効果音なし（学習中の3タップ連鎖と同じ）
-        if (typeof restartLastCompletedQuestionLearning_ === 'function') {
-          restartLastCompletedQuestionLearning_();
-        }
-        return;
-      }
-      if (stopCategoryAnnounce({ continueStart: true })) {
-        return;
-      }
-      // 先頭系2段目（約1秒以内）：解答→出題／出題→開始案内。再生中でも連鎖を優先
       if (tryConsumeBodyTripleChainSecond_()) {
         return;
       }
-      // 再生中／一時停止中：無音を複数個前へ巻き戻し（既定4つ前）。連鎖の1回目には数えない
-      if (typeof fieldPlay !== 'undefined' && fieldPlay && fieldPlay.field &&
-          typeof isFieldHtmlAudioPlaying_ === 'function' &&
-          isFieldHtmlAudioPlaying_(fieldPlay.field)) {
+      if (state === 'L1' || state === 'L3' || state === 'L8' || state === 'L10') {
+        if (typeof tryRewindPlayingCategoryAnnounce_ === 'function') {
+          tryRewindPlayingCategoryAnnounce_(tripleSteps);
+        }
+        armBodyTripleChain_(state);
+        return;
+      }
+      if (state === 'L4' || state === 'L6') {
         if (typeof tryRewindPlayingFieldAudio_ === 'function') {
-          var tripleSteps = (typeof FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE === 'number')
-            ? FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE
-            : 4;
           tryRewindPlayingFieldAudio_(tripleSteps);
+        }
+        armBodyTripleChain_(state);
+        return;
+      }
+      if (state === 'L2' || state === 'L9' || state === 'L11' || state === 'L12h') {
+        if (typeof replayCategoryAnnounceFromWaitTap_ === 'function') {
+          replayCategoryAnnounceFromWaitTap_(tripleSteps);
+        }
+        armBodyTripleChain_(state === 'L2' || state === 'L12h' ? 'L1' : (state === 'L9' ? 'L8' : 'L10'));
+        return;
+      }
+      if (state === 'L5' || state === 'L7') {
+        if (typeof tryReplayFieldWaitTap_ === 'function') {
+          tryReplayFieldWaitTap_(tripleSteps);
+        } else {
+          replayFieldFromBodyDoubleTap_();
+        }
+        armBodyTripleChain_(state === 'L5' ? 'L4' : 'L6');
+        return;
+      }
+      return;
+    }
+    // 連続3タップ待ちの約2.5秒は、1／2タップを動作させない（3タップ判定のため内部では数える）
+    if ((count === 1 || count === 2) && isBodyTripleChainArmed_()) {
+      return;
+    }
+    if (count === 2) {
+      clearBodyTripleChain_();
+      if (state === 'L1' || state === 'L3' || state === 'L8' || state === 'L10') {
+        if (typeof tryRewindPlayingCategoryAnnounce_ === 'function') {
+          tryRewindPlayingCategoryAnnounce_();
         }
         return;
       }
-      // 自然終了直後：その欄を先頭から聞き直し＝先頭系1回目
-      if (typeof isFieldAudioEndedReplayActive === 'function' && isFieldAudioEndedReplayActive() &&
-          typeof tryReplayFieldFromStartAfterEnded_ === 'function') {
-        var endedField = fieldPlay.endedReplay && fieldPlay.endedReplay.field;
-        tryReplayFieldFromStartAfterEnded_();
-        armBodyTripleChain_(endedField);
+      if (state === 'L4' || state === 'L6') {
+        replayFieldFromBodyDoubleTap_();
         return;
       }
-      return;
-    }
-    if (count === 2 && !studyEnd.done) {
-      clearBodyTripleChain_();
-      if (stopCategoryAnnounce({ continueStart: true })) {
+      if (state === 'L2' || state === 'L9' || state === 'L11' || state === 'L12h') {
+        if (typeof replayCategoryAnnounceFromWaitTap_ === 'function') {
+          replayCategoryAnnounceFromWaitTap_(1);
+        }
         return;
       }
-      replayFieldFromBodyDoubleTap_();
-      return;
-    }
-    if (count === 2 && studyEnd.done &&
-        typeof isCompletionAnnounceReplayActive === 'function' &&
-        isCompletionAnnounceReplayActive()) {
-      clearBodyTripleChain_();
-      if (typeof replayCompletionAnnounce_ === 'function') {
-        replayCompletionAnnounce_(false);
+      if (state === 'L5' || state === 'L7') {
+        replayFieldFromBodyDoubleTap_();
+        return;
       }
       return;
     }
     if (count >= 1) {
-      // 連鎖窓内の1タップ（一時停止等）では2段目の機会を消さない
       if (!isBodyTripleChainArmed_()) {
         clearBodyTripleChain_();
       }
-      if (stopCategoryAnnounce({ continueStart: true })) {
+      if (state === 'L1' || state === 'L3' || state === 'L8' || state === 'L10') {
+        if (typeof tryTogglePauseCategoryAnnounce_ === 'function') {
+          tryTogglePauseCategoryAnnounce_();
+        }
         return;
       }
-      // 出題／解答セッション中（再生・一時停止）は一時停止トグル。取得待ちは中央ロックのまま無視
-      if (typeof fieldPlay !== 'undefined' && fieldPlay && fieldPlay.field &&
-          typeof isFieldHtmlAudioPlaying_ === 'function' &&
-          isFieldHtmlAudioPlaying_(fieldPlay.field) &&
-          typeof tryTogglePausePlayingFieldAudio_ === 'function') {
-        tryTogglePausePlayingFieldAudio_();
+      if (state === 'L4' || state === 'L6') {
+        if (typeof tryTogglePausePlayingFieldAudio_ === 'function') {
+          tryTogglePausePlayingFieldAudio_();
+        }
         return;
       }
       handleNavAnswerButtonClick();
@@ -323,6 +372,9 @@ function bindLearningBodyGestures() {
       return;
     }
     if (!isLearningScreenActive() || updateMode.active) {
+      return;
+    }
+    if (!areBodyTapsEnabled_() && !isPrepareCancelTapAllowed_()) {
       return;
     }
     var el = getEventElement_(e.target);
@@ -360,6 +412,9 @@ function bindLearningBodyGestures() {
     }
     if (!isLearningScreenActive() || updateMode.active) {
       armBodyTapTimer_();
+      return;
+    }
+    if (!areBodyTapsEnabled_() && !isPrepareCancelTapAllowed_()) {
       return;
     }
     var el = getEventElement_(e && e.target);
@@ -460,9 +515,23 @@ function bindLearningBodyGestures() {
     if (typeof isUiEffectTapLockActive_ === 'function' && isUiEffectTapLockActive_()) {
       return;
     }
+    if (!(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
+      return;
+    }
     var btn = dom.startButton;
     if (!btn || btn.disabled) {
       return;
+    }
+    if (typeof detectTapPlayState_ === 'function' && detectTapPlayState_() === 'T1') {
+      if (typeof stopCategoryAnnounce === 'function') {
+        stopCategoryAnnounce({ cancelPending: true });
+      }
+      if (typeof categoryAnnounce !== 'undefined' && categoryAnnounce) {
+        categoryAnnounce.heard = null;
+      }
+    }
+    if (typeof studyEnd !== 'undefined' && studyEnd) {
+      studyEnd.startGuidePath = 'top';
     }
     startLearningAfterAudioPrepare({ playStartIfNoPrepare: true });
   }
@@ -480,8 +549,31 @@ function bindLearningBodyGestures() {
       if (typeof isUiEffectTapLockActive_ === 'function' && isUiEffectTapLockActive_()) {
         return;
       }
+      var topState = detectTapPlayState_();
+      if (!(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
+        return;
+      }
+      if (topState === 'T1') {
+        var tripleSteps = (typeof FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE === 'number')
+          ? FIELD_AUDIO_SILENCE_REWIND_STEPS_TRIPLE
+          : 4;
+        if (count === 1 && typeof tryTogglePauseCategoryAnnounce_ === 'function') {
+          tryTogglePauseCategoryAnnounce_();
+          return;
+        }
+        if (count === 2 && typeof tryRewindPlayingCategoryAnnounce_ === 'function') {
+          tryRewindPlayingCategoryAnnounce_();
+          return;
+        }
+        if (count === 3 && typeof tryRewindPlayingCategoryAnnounce_ === 'function') {
+          tryRewindPlayingCategoryAnnounce_(tripleSteps);
+        }
+        return;
+      }
       if (count === 1) {
-        playTopCategoryGuideFromSingleClick_();
+        if (typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn()) {
+          playTopCategoryGuideFromSingleClick_();
+        }
       }
     }, LEARNING_BODY_DOUBLE_TAP_MS);
   }
@@ -531,6 +623,9 @@ function bindLearningBodyGestures() {
       armBodyTapTimer_();
       return;
     }
+    if (!areBodyTapsEnabled_() && !isPrepareCancelTapAllowed_()) {
+      return;
+    }
     if (wasMoved) {
       if (typeof isCategoryAnnouncePlaying_ !== 'function' || !isCategoryAnnouncePlaying_()) {
         stopCategoryAnnounce({ cancelPending: true });
@@ -551,7 +646,10 @@ function bindLearningBodyGestures() {
       return;
     }
     if (isHomeScreenActive_()) {
-      stopCategoryAnnounce({ cancelPending: true });
+      // T1 の一時停止／巻き戻しのため、開始案内中は止めない
+      if (detectTapPlayState_() !== 'T1') {
+        stopCategoryAnnounce({ cancelPending: true });
+      }
       swallowAndroidMouseClick = true;
       armAndroidDblclickSwallow_();
       homePressActive = true;
@@ -564,6 +662,9 @@ function bindLearningBodyGestures() {
       return;
     }
     if (!isLearningScreenActive() || updateMode.active) {
+      return;
+    }
+    if (!areBodyTapsEnabled_() && !isPrepareCancelTapAllowed_()) {
       return;
     }
     swallowAndroidMouseClick = true;
@@ -615,6 +716,26 @@ function bindLearningBodyGestures() {
         return;
       }
       homeTapCount += 1;
+      if (!(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
+        homeTapCount = 0;
+        clearHomeTapTimer_();
+        return;
+      }
+      if (detectTapPlayState_() === 'T1') {
+        if (homeTapCount >= 4) {
+          homeTapCount = 0;
+          clearHomeTapTimer_();
+          if (typeof stopCategoryAnnounce === 'function') {
+            stopCategoryAnnounce({ cancelPending: true });
+          }
+          if (typeof clearStartGuideHeard_ === 'function') {
+            clearStartGuideHeard_();
+          }
+          return;
+        }
+        armHomeTapTimer_();
+        return;
+      }
       if (homeTapCount >= 2) {
         fireHomeDoubleClickStart_();
         return;
@@ -646,6 +767,16 @@ function bindLearningBodyGestures() {
   }, true);
 
   document.addEventListener('click', function(e) {
+    if (swallowTopCancelClick) {
+      swallowTopCancelClick = false;
+      if (swallowTopCancelClickTimer) {
+        clearTimeout(swallowTopCancelClickTimer);
+        swallowTopCancelClickTimer = null;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (!swallowAndroidMouseClick) {
       return;
     }
@@ -661,6 +792,114 @@ function bindLearningBodyGestures() {
     clearAndroidDblclickSwallow_();
     e.preventDefault();
     e.stopPropagation();
+  }, true);
+
+  // T2：指／PC は TOP のどこでも 4タップ／4クリックで開始中止（読みトグルに関係なく）
+  var topCancelCount = 0;
+  var topCancelTimer = null;
+  var topCancelPress = false;
+  var topCancelMoved = false;
+  var topCancelX = 0;
+  var topCancelY = 0;
+
+  function clearTopCancelTimer_() {
+    if (topCancelTimer) {
+      clearTimeout(topCancelTimer);
+      topCancelTimer = null;
+    }
+  }
+
+  var swallowTopCancelClick = false;
+  var swallowTopCancelClickTimer = null;
+
+  function armSwallowTopCancelClick_() {
+    swallowTopCancelClick = true;
+    if (swallowTopCancelClickTimer) {
+      clearTimeout(swallowTopCancelClickTimer);
+    }
+    swallowTopCancelClickTimer = setTimeout(function() {
+      swallowTopCancelClickTimer = null;
+      swallowTopCancelClick = false;
+    }, 400);
+  }
+
+  function cancelTopPrepareFromTaps_() {
+    topCancelCount = 0;
+    clearTopCancelTimer_();
+    armSwallowTopCancelClick_();
+    if (typeof stopCategoryAnnounce === 'function') {
+      stopCategoryAnnounce({ cancelPending: true });
+    }
+    if (typeof cancelStartAudioPrepare_ === 'function') {
+      cancelStartAudioPrepare_();
+    }
+    if (typeof stopUiClickSfx === 'function') {
+      stopUiClickSfx();
+    }
+  }
+
+  document.addEventListener('pointerdown', function(e) {
+    if (isAndroidMouseEvent_(e) || isAndroidMouseBlockedByOverlay_()) {
+      return;
+    }
+    if (!isHomeScreenActive_() || detectTapPlayState_() !== 'T2') {
+      return;
+    }
+    if (typeof e.button === 'number' && e.button !== 0) {
+      return;
+    }
+    topCancelPress = true;
+    topCancelMoved = false;
+    topCancelX = e.clientX;
+    topCancelY = e.clientY;
+    clearTopCancelTimer_();
+  }, true);
+
+  document.addEventListener('pointermove', function(e) {
+    if (!topCancelPress) {
+      return;
+    }
+    var dx = e.clientX - topCancelX;
+    var dy = e.clientY - topCancelY;
+    if ((dx * dx + dy * dy) > (LEARNING_GESTURE_MOVE_PX * LEARNING_GESTURE_MOVE_PX)) {
+      topCancelMoved = true;
+    }
+  }, true);
+
+  document.addEventListener('pointerup', function(e) {
+    if (!topCancelPress) {
+      return;
+    }
+    topCancelPress = false;
+    if (isAndroidMouseEvent_(e) || !isHomeScreenActive_() || detectTapPlayState_() !== 'T2') {
+      topCancelCount = 0;
+      clearTopCancelTimer_();
+      return;
+    }
+    if (topCancelMoved || isAndroidMouseBlockedByOverlay_()) {
+      topCancelCount = 0;
+      clearTopCancelTimer_();
+      return;
+    }
+    topCancelCount += 1;
+    if (topCancelCount >= 4) {
+      cancelTopPrepareFromTaps_();
+      return;
+    }
+    clearTopCancelTimer_();
+    topCancelTimer = setTimeout(function() {
+      topCancelTimer = null;
+      topCancelCount = 0;
+    }, LEARNING_BODY_DOUBLE_TAP_MS);
+  }, true);
+
+  document.addEventListener('pointercancel', function() {
+    if (!topCancelPress && topCancelCount <= 0) {
+      return;
+    }
+    topCancelPress = false;
+    topCancelCount = 0;
+    clearTopCancelTimer_();
   }, true);
 }
 
@@ -694,20 +933,19 @@ function updateFieldEditPencils() {
 }
 
 /**
- * カテゴリ名編集鉛筆（Ans後の学習中のみ。出題／解答／noteと同条件。横断は出さない）
+ * カテゴリ名編集鉛筆（Ans後の学習中のみ。出題／解答／noteと同条件）
  */
 function updateCategoryNameEditPencil() {
   var learningPencil = dom.learningCategoryNameEditPencil;
   if (!learningPencil) {
     return;
   }
-  var cross = typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod();
   var show = !updateMode.active && !studyEnd.done && questionCursor.answerShown;
   if (typeof isCategoryGuideAwaitingAdvance === 'function' && isCategoryGuideAwaitingAdvance()) {
     show = false;
   }
   var learningNo = categoryCatalog && categoryCatalog.no != null ? String(categoryCatalog.no) : '';
-  learningPencil.hidden = !(show && !cross && !!learningNo);
+  learningPencil.hidden = !(show && !!learningNo);
 }
 
 /**
@@ -728,7 +966,14 @@ function openCategoryNameEditFromPencil_() {
  * @returns {boolean}
  */
 function isAdvanceNavBlockedByAudio() {
-  return !studyEnd.done && questionCursor.answerShown && isFieldAudioBusy();
+  if (!(!studyEnd.done && questionCursor.answerShown && isFieldAudioBusy())) {
+    return false;
+  }
+  if (typeof fieldPlay !== 'undefined' && fieldPlay && fieldPlay.userPaused &&
+      !(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
+    return false;
+  }
+  return true;
 }
 
 /**

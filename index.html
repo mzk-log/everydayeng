@@ -7,7 +7,7 @@
   <!-- フロント版チェック：version.json（GAS経由）と不一致なら index.html?v=版 へ1回だけ置換 -->
   <script>
   (function () {
-    var FRONT_VERSION = '202612201037';
+    var FRONT_VERSION = '202612270910';
     window.APP_FRONT_VERSION = FRONT_VERSION;
     // app.js の WEB_APP_URL（PRD）と同一に保つ
     var WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxTBkXrUOsYjzb1xERU-GXe5g8w9f0lxqOyxn6P8-VC9zNDMtjmTXOKRH_lBnRra3Kzcw/exec';
@@ -51,7 +51,7 @@
       });
   })();
   </script>
-  <link rel="stylesheet" href="style.css?v=202612201037">
+  <link rel="stylesheet" href="style.css?v=202612270910">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -104,57 +104,6 @@
                 </div>
               </div>
             </button>
-          </div>
-        </div>
-        <div class="side-menu-item-container">
-          <button class="side-menu-item side-menu-item-parent" type="button" id="questionSettingsButton">
-            <span class="side-menu-item-text">出題モード</span>
-            <span class="side-menu-item-arrow">▼</span>
-          </button>
-          <div class="side-menu-submenu side-menu-submenu-tall" id="questionSettingsSubmenu">
-            <div class="side-menu-submenu-item side-menu-brightness-item" id="questionMethodSettingItem">
-              <span class="side-menu-brightness-label">出題方法</span>
-              <div class="question-method-radios" role="radiogroup" aria-label="出題方法">
-                <label class="question-method-radio">
-                  <input type="radio" name="questionMethod" value="category" checked>
-                  <span>カテゴリ毎（ノーマル）</span>
-                </label>
-                <label class="question-method-radio">
-                  <input type="radio" name="questionMethod" value="categoryShuffle">
-                  <span>カテゴリ毎（シャッフル）</span>
-                </label>
-                <label class="question-method-radio">
-                  <input type="radio" name="questionMethod" value="categoryCycle">
-                  <span>カテゴリ毎（サイクル）</span>
-                </label>
-                <label class="question-method-radio">
-                  <input type="radio" name="questionMethod" value="lastDateNormal">
-                  <span>学習日優先（ノーマル）</span>
-                </label>
-                <label class="question-method-radio">
-                  <input type="radio" name="questionMethod" value="lastDate">
-                  <span>学習日優先（シャッフル）</span>
-                </label>
-                <label class="question-method-radio">
-                  <input type="radio" name="questionMethod" value="duration">
-                  <span>解答時間優先</span>
-                </label>
-              </div>
-            </div>
-            <div class="side-menu-submenu-item side-menu-brightness-item">
-              <span class="side-menu-brightness-label">出題と解答の入替え</span>
-              <div class="side-menu-brightness-controls">
-                <button class="practice-setting-button practice-setting-button-active" data-setting="swapQA" data-value="off" type="button">OFF</button>
-                <button class="practice-setting-button" data-setting="swapQA" data-value="on" type="button">ON</button>
-              </div>
-            </div>
-            <div class="side-menu-submenu-item side-menu-brightness-item">
-              <span class="side-menu-brightness-label">リスニング練習モード</span>
-              <div class="side-menu-brightness-controls">
-                <button class="practice-setting-button practice-setting-button-active" data-setting="listeningMode" data-value="off" type="button">OFF</button>
-                <button class="practice-setting-button" data-setting="listeningMode" data-value="on" type="button">ON</button>
-              </div>
-            </div>
           </div>
         </div>
         <div class="side-menu-item-container">
@@ -274,15 +223,13 @@
       <div class="top-content">
         <div class="screen1-scroll">
         <div class="section" id="categorySection">
-          <div class="section-label" id="categorySectionLabel">Category（ノーマル）</div>
+          <div class="section-label" id="categorySectionLabel">Category</div>
           <div class="select-container" id="categorySelectContainer">
             <select id="categorySelect">
               <option value="">Categoryを選択してください</option>
             </select>
             <div id="categoryLoadingSpinner" class="category-loading-spinner" style="display: none;"></div>
           </div>
-          <div id="questionMethodModeLabel" class="question-method-mode-label" style="display: none;">解答時間優先モード</div>
-          <div id="cycleCategoryLabel" class="cycle-category-label" style="display: none;"></div>
         </div>
         
         <div class="list-nav-container" id="screen1ListNavContainer">
@@ -346,7 +293,7 @@
       <div class="learning-content">
         <div class="section" id="learningCategorySection">
           <div class="section-label-row category-section-label-row">
-            <div class="section-label" id="learningCategorySectionLabel">Category（ノーマル）</div>
+            <div class="section-label" id="learningCategorySectionLabel">Category</div>
             <button type="button" class="field-edit-pencil category-name-edit-pencil" id="learningCategoryNameEditPencil"
               hidden aria-label="カテゴリ名を編集">✎</button>
           </div>
@@ -659,7 +606,6 @@
           <button type="button" class="add-study-title-chip" data-value="解説">解説</button>
           <button type="button" class="add-study-title-chip" data-value="説明">説明</button>
         </div>
-        <p class="add-study-title-hint">「解説」「説明」はカテゴリ毎（サイクル）の出題対象外</p>
       </div>
       <div id="addStudyItemListWrap" class="add-study-list-wrap" style="display: none;">
         <div class="add-study-list-head">
@@ -750,37 +696,35 @@
     </div>
   </div>
 
-  <script src="js/app-state.js?v=202612201037"></script>
-  <script src="js/app-gas.js?v=202612201037"></script>
-  <script src="js/app-auth.js?v=202612201037"></script>
-  <script src="js/app-settings.js?v=202612201037"></script>
-  <script src="js/app-question.js?v=202612201037"></script>
-  <script src="js/app-practice.js?v=202612201037"></script>
-  <script src="js/app-learning.js?v=202612201037"></script>
-  <script src="js/audio-timestretch.js?v=202612201037"></script>
-  <script src="js/app-audio.js?v=202612201037"></script>
-  <script src="js/app-nav.js?v=202612201037"></script>
-  <script src="js/app-modal.js?v=202612201037"></script>
-  <script src="js/app-update.js?v=202612201037"></script>
-  <script src="js/app-boot.js?v=202612201037"></script>
-  <script src="js/app-category.js?v=202612201037"></script>
-  <script src="js/app-cycle.js?v=202612201037"></script>
-  <script src="js/app-events.js?v=202612201037"></script>
-  <script src="js/app-menu.js?v=202612201037"></script>
-  <script src="js/app-session.js?v=202612201037"></script>
-  <script src="js/app-add-study.js?v=202612201037"></script>
-  <script src="js/app-sort.js?v=202612201037"></script>
-  <script src="js/app-study-load.js?v=202612201037"></script>
-  <script src="js/app-mode-page.js?v=202612201037"></script>
-  <script src="js/app-background.js?v=202612201037"></script>
-  <script src="js/app-error.js?v=202612201037"></script>
-  <script src="js/app-list.js?v=202612201037"></script>
-  <script src="js/app-list-nav.js?v=202612201037"></script>
-  <script src="js/app-field-edit.js?v=202612201037"></script>
-  <script src="js/app-format.js?v=202612201037"></script>
-  <script src="js/app-image.js?v=202612201037"></script>
-  <script src="js/app-sheet.js?v=202612201037"></script>
-  <script src="js/app-gesture.js?v=202612201037"></script>
+  <script src="js/app-state.js?v=202612270910"></script>
+  <script src="js/app-gas.js?v=202612270910"></script>
+  <script src="js/app-auth.js?v=202612270910"></script>
+  <script src="js/app-settings.js?v=202612270910"></script>
+  <script src="js/app-question.js?v=202612270910"></script>
+  <script src="js/app-practice.js?v=202612270910"></script>
+  <script src="js/app-learning.js?v=202612270910"></script>
+  <script src="js/audio-timestretch.js?v=202612270910"></script>
+  <script src="js/app-audio.js?v=202612270910"></script>
+  <script src="js/app-nav.js?v=202612270910"></script>
+  <script src="js/app-modal.js?v=202612270910"></script>
+  <script src="js/app-update.js?v=202612270910"></script>
+  <script src="js/app-boot.js?v=202612270910"></script>
+  <script src="js/app-category.js?v=202612270910"></script>
+  <script src="js/app-events.js?v=202612270910"></script>
+  <script src="js/app-menu.js?v=202612270910"></script>
+  <script src="js/app-session.js?v=202612270910"></script>
+  <script src="js/app-add-study.js?v=202612270910"></script>
+  <script src="js/app-sort.js?v=202612270910"></script>
+  <script src="js/app-study-load.js?v=202612270910"></script>
+  <script src="js/app-background.js?v=202612270910"></script>
+  <script src="js/app-error.js?v=202612270910"></script>
+  <script src="js/app-list.js?v=202612270910"></script>
+  <script src="js/app-list-nav.js?v=202612270910"></script>
+  <script src="js/app-field-edit.js?v=202612270910"></script>
+  <script src="js/app-format.js?v=202612270910"></script>
+  <script src="js/app-image.js?v=202612270910"></script>
+  <script src="js/app-sheet.js?v=202612270910"></script>
+  <script src="js/app-gesture.js?v=202612270910"></script>
 </body>
 </html>
 

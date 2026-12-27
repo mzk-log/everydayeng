@@ -143,19 +143,11 @@ function clearAppSessionDataAfterAuthFailure() {
   questionCursor.answerShown = false;
   studyEnd.done = false;
   studyEnd.categoryNo = null;
-  studyEnd.durationSession = false;
-  studyEnd.lastDateSession = false;
   studyEnd.categorySession = false;
   isCategoryTransitionInProgress = false;
   studyEnd.fieldsCollapsed = false;
   studyEnd.browseStarted = false;
-  durationMode.sortedItems = [];
-  lastDateMode.allItems = [];
   localStudy.items = null;
-  durationMode.sessionItems = [];
-  lastDateMode.sessionItems = [];
-  durationMode.pageIndex = 0;
-  lastDateMode.pageIndex = 0;
   todayStudy.itemCount = 0;
   todayStudy.ansCount = 0;
 

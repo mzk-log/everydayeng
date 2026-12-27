@@ -159,12 +159,6 @@ function buildUserSettingsPayloadFromLocal() {
     },
     visibleCategoryNos: visibleNos,
     practice: {
-      questionMethod: getQuestionMethod(),
-      swapQA: isSwapQAEnabled() ? 'on' : 'off',
-      listeningMode: isListeningModeEnabled() ? 'on' : 'off',
-      cycleSlot: (typeof getCycleSlotStateForSettings === 'function')
-        ? getCycleSlotStateForSettings()
-        : { nextKind: 'new', lastCategoryNo: null, dateYmd: '' },
       homeCategoryNo: (typeof getHomeCategoryNoForSettings === 'function')
         ? getHomeCategoryNoForSettings()
         : null,
@@ -302,18 +296,6 @@ function applyUserSettingsFromServerBody_(settings, imageContent, mimeType, serv
 
   if (settings.practice) {
     try {
-      if (settings.practice.questionMethod && QUESTION_METHOD_VALUES[settings.practice.questionMethod]) {
-        localStorage.setItem('practiceQuestionMethod', settings.practice.questionMethod);
-      }
-      if (settings.practice.swapQA === 'on' || settings.practice.swapQA === 'off') {
-        localStorage.setItem('practiceSwapQA', settings.practice.swapQA);
-      }
-      if (settings.practice.listeningMode === 'on' || settings.practice.listeningMode === 'off') {
-        localStorage.setItem('practiceListeningMode', settings.practice.listeningMode);
-      }
-      if (settings.practice.cycleSlot && typeof applyCycleSlotStateFromSettings === 'function') {
-        applyCycleSlotStateFromSettings(settings.practice.cycleSlot);
-      }
       if (Object.prototype.hasOwnProperty.call(settings.practice, 'homeCategoryNo') &&
           typeof saveLastHomeCategoryNo === 'function') {
         var homeNo = settings.practice.homeCategoryNo;
@@ -333,7 +315,6 @@ function applyUserSettingsFromServerBody_(settings, imageContent, mimeType, serv
     } catch (e6) {
       // ignore
     }
-    loadPracticeSettings();
   }
 
   if (settings.readToggle) {
@@ -348,7 +329,6 @@ function applyUserSettingsFromServerBody_(settings, imageContent, mimeType, serv
       // ignore
     }
     loadReadToggles();
-    syncQuestionToggleForListeningMode();
   }
 }
 

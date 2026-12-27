@@ -1652,9 +1652,6 @@ function openAddStudyItemOverlayForCategoryRename(categoryNo) {
   if (typeof isCategoryGuideAwaitingAdvance === 'function' && isCategoryGuideAwaitingAdvance()) {
     return;
   }
-  if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
-    return;
-  }
   var no = categoryNo != null ? String(categoryNo) : '';
   if (!no) {
     return;

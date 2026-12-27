@@ -1,16 +1,10 @@
 /**
  * 学習完了直後のListか（閲覧操作前＝解答側表示）
- * Next／<<>>／ドロップダウンでのカテゴリ・ページ切替後は false
+ * Next／<<>>／ドロップダウンでのカテゴリ切替後は false
  */
 function isCompletionSessionListView() {
   if (!studyEnd.done) {
     return false;
-  }
-  if (isDurationQuestionMethod()) {
-    return !!studyEnd.durationSession;
-  }
-  if (isLastDateQuestionMethod()) {
-    return !!studyEnd.lastDateSession;
   }
   return !!studyEnd.categorySession;
 }
@@ -28,6 +22,15 @@ function loadCategoryData(categoryNo) {
     showError('メールアドレスが設定されていません。');
     checkUserEmail();
     return;
+  }
+  var switchingAway = categoryCatalog.no != null &&
+    String(categoryCatalog.no) !== String(categoryNo);
+  if (switchingAway && typeof startAudioPrepare !== 'undefined' &&
+      startAudioPrepare && startAudioPrepare.busy) {
+    return;
+  }
+  if (switchingAway && typeof clearStartGuideHeard_ === 'function') {
+    clearStartGuideHeard_();
   }
   var items = getItemsForCategoryFromLocal(categoryNo);
   var listContainer = dom.listContainer;
@@ -75,18 +78,13 @@ function mergeCategoryItemsPreserveOrder(currentItems, freshItems) {
 }
 
 /**
- * 取得済みカテゴリデータを画面へ反映
- * カテゴリ毎（シャッフル）時は表示用配列のみシャッフル（categoryCatalog.byNo は No 昇順を維持）
+ * 取得済みカテゴリデータを画面へ反映（No 昇順）
  * @param {string|number} categoryNo
  * @param {Array} items
  */
 function applyLoadedCategoryData(categoryNo, items) {
   var source = items || [];
-  if (isCategoryShuffleQuestionMethod()) {
-    categoryCatalog.items = shuffleArray(source);
-  } else {
-    categoryCatalog.items = source;
-  }
+  categoryCatalog.items = source;
   categoryCatalog.no = categoryNo;
   questionList.selected = [];
   displayList();
@@ -118,7 +116,6 @@ function getListUiConfig() {
       showStartButton: false
     };
   }
-  var cycle = typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod();
   return {
     tableBodyId: 'listTableBody',
     headerId: 'listTableHeader',
@@ -126,8 +123,8 @@ function getListUiConfig() {
     containerId: 'listContainer',
     selectionCountId: 'selectionCount',
     clearButtonId: 'clearSelectionButton',
-    allowPreviewModal: !cycle,
-    allowRowSelect: !cycle,
+    allowPreviewModal: true,
+    allowRowSelect: true,
     showStartButton: true
   };
 }
@@ -235,7 +232,7 @@ function refreshHomeListQaAudioLackClasses() {
 }
 
 /**
- * HOME の List。左が実効出題側、右が実効解答側（入替えONで左右入替）
+ * HOME の List。左が出題側、右が解答側
  */
 function displayHomeList() {
   var tableBody = dom.listTableBody;
@@ -288,15 +285,24 @@ function displayHomeList() {
     row.appendChild(lastDateCell);
     var clickTimer = null;
     row.addEventListener('click', function(e) {
+      if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
+        return;
+      }
       if (clickTimer === null) {
         clickTimer = setTimeout(function() {
           clickTimer = null;
+          if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
+            return;
+          }
           toggleQuestionSelection(index, row);
         }, 300);
       }
     });
     row.addEventListener('dblclick', function(e) {
       e.preventDefault();
+      if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
+        return;
+      }
       if (clickTimer) {
         clearTimeout(clickTimer);
         clickTimer = null;

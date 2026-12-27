@@ -193,23 +193,20 @@ function applyStudyItemsToApp(items, options) {
       isStartupCategorySelectable_(valueToRestore);
     if (valueToRestore && !isCategoryNoVisible(valueToRestore) && !keepStartupSelection) {
       valueToRestore = '';
-      if (!skipLearningArrays && !isDurationQuestionMethod() && !isLastDateQuestionMethod()) {
+      if (!skipLearningArrays) {
         categoryCatalog.no = null;
         categoryCatalog.items = [];
         questionList.selected = [];
         resetListDisplay();
       }
     }
-    if (!skipLearningArrays && !isDurationQuestionMethod() && !isLastDateQuestionMethod() &&
-        !(typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) &&
-        !valueToRestore) {
+    if (!skipLearningArrays && !valueToRestore) {
       valueToRestore = resolveStartupCategoryNo();
     }
     select.disabled = false;
     populateCategorySelectOptions(select, valueToRestore);
   }
-  if (!skipLearningArrays && !isDurationQuestionMethod() && !isLastDateQuestionMethod() &&
-      !(typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) &&
+  if (!skipLearningArrays &&
       valueToRestore && (categoryCatalog.no == null || categoryCatalog.no === '')) {
     categoryCatalog.no = valueToRestore;
   }
@@ -231,37 +228,9 @@ function applyStudyItemsToApp(items, options) {
   }
 
   if (!skipLearningArrays) {
-    if (isDurationQuestionMethod()) {
-      applyQuestionMethodModeUi();
-      durationMode.sortedItems = filterItemsByVisibleCategories((items || []).slice());
-      sortItemsForDurationMode(durationMode.sortedItems);
-      if (!isActiveLearningSession()) {
-        durationMode.pageIndex = 0;
-        applyDurationModePageToList();
-      }
-    } else if (isLastDateQuestionMethod()) {
-      applyQuestionMethodModeUi();
-      lastDateMode.allItems = filterItemsByVisibleCategories((items || []).slice());
-      sortItemsForLastDatePriorityMode(lastDateMode.allItems);
-      if (!isActiveLearningSession()) {
-        regenerateLastDateModeList();
-      }
-    } else if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
-      applyQuestionMethodModeUi();
-      if (!isActiveLearningSession() && typeof refreshCycleModeHomeList === 'function') {
-        refreshCycleModeHomeList({ forceRedecide: false });
-      }
-    } else if (categoryCatalog.no != null && categoryCatalog.no !== '') {
+    if (categoryCatalog.no != null && categoryCatalog.no !== '') {
       var catItems = getItemsForCategoryFromLocal(categoryCatalog.no);
-      if (isCategoryShuffleQuestionMethod() && categoryCatalog.items.length > 0) {
-        categoryCatalog.items = mergeCategoryItemsPreserveOrder(categoryCatalog.items, catItems);
-        displayList();
-        syncCategoryLastDateFromList();
-        updateListNavButtons();
-        updateStartButtonEnabled();
-      } else {
-        applyLoadedCategoryData(categoryCatalog.no, catItems);
-      }
+      applyLoadedCategoryData(categoryCatalog.no, catItems);
     }
   } else if (studyEnd.done && categoryCatalog.no != null && categoryCatalog.no !== '') {
     var listItems = getItemsForCategoryFromLocal(categoryCatalog.no);
@@ -439,24 +408,6 @@ function getResumeAfterIdStorageKey_() {
 }
 
 /**
- * カテゴリ毎（ノーマル／シャッフル）で続き同期を使うか
- * @returns {boolean}
- */
-function isCategoryResumeSyncMethod_() {
-  if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
-    return false;
-  }
-  if (typeof isDurationQuestionMethod === 'function' && isDurationQuestionMethod()) {
-    return false;
-  }
-  if (typeof isLastDateQuestionMethod === 'function' && isLastDateQuestionMethod()) {
-    return false;
-  }
-  var method = typeof getQuestionMethod === 'function' ? getQuestionMethod() : 'category';
-  return method === 'category' || method === 'categoryShuffle';
-}
-
-/**
  * 保存中の resumeAfterId
  * @returns {string}
  */
@@ -497,12 +448,6 @@ function saveResumeAfterId(id, options) {
 function saveLastHomeCategoryNo(no, options) {
   options = options || {};
   if (no == null || no === '') {
-    return;
-  }
-  if (isDurationQuestionMethod() || isLastDateQuestionMethod()) {
-    return;
-  }
-  if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
     return;
   }
   if (!isCategoryNoVisible(no)) {
@@ -602,7 +547,7 @@ function isStartupCategorySelectable_(no) {
  * @returns {Object[]}
  */
 function applyResumeAfterIdToStartItems_(items) {
-  if (!items || !items.length || !isCategoryResumeSyncMethod_()) {
+  if (!items || !items.length) {
     return items || [];
   }
   var afterId = getSavedResumeAfterId();
@@ -631,9 +576,6 @@ function applyResumeAfterIdToStartItems_(items) {
  * @param {string|number} completedNo
  */
 function saveResumeAfterCategoryComplete_(completedNo) {
-  if (!isCategoryResumeSyncMethod_()) {
-    return;
-  }
   var nextNo = (typeof nextVisibleCategoryNoAfter === 'function')
     ? nextVisibleCategoryNoAfter(completedNo)
     : null;
@@ -763,7 +705,7 @@ function isCategoryNoInVisiblePreference(no) {
   }
   var saved = getSavedVisibleCategoryNos();
   if (saved === null) {
-    // 未設定：END 以外は希望ON。カテゴリ一覧に無い番号は表示扱い（横断データの欠落対策）
+    // 未設定：END 以外は希望ON。カテゴリ一覧に無い番号は表示扱い
     return !(cat && isEndCategory(cat));
   }
   return saved.indexOf(String(no)) >= 0;
@@ -870,21 +812,6 @@ function reconcileVisibleCategorySetting() {
     saveVisibleCategoryNos(valid);
   }
   return false;
-}
-
-/**
- * 横断モード用：表示カテゴリに属する問題だけ残す（OFF時はローカル揃いのみ）
- * @param {Array} items
- * @returns {Array}
- */
-function filterItemsByVisibleCategories(items) {
-  var filtered = (items || []).filter(function(it) {
-    return it && isCategoryNoInVisiblePreference(it.category_no);
-  });
-  if (typeof filterItemsForAudioDownloadMode === 'function') {
-    return filterItemsForAudioDownloadMode(filtered);
-  }
-  return filtered;
 }
 
 /**
@@ -1047,7 +974,7 @@ function getEffectiveVisibleCategoriesKey() {
 }
 
 /**
- * 実行時の表示対象（希望∩IdB完了）に合わせて TOP／横断 UI を更新する。
+ * 実行時の表示対象（希望∩IdB完了）に合わせて TOP UI を更新する。
  * 希望設定のシート突合（reconcile）は行わない。
  */
 function refreshVisibleCategoriesRuntimeUi() {
@@ -1071,30 +998,17 @@ function refreshVisibleCategoriesRuntimeUi() {
       questionList.selected = [];
       questionList.original = [];
       hideCategoryLoadingSpinner();
-      if (!isDurationQuestionMethod() && !isLastDateQuestionMethod() &&
-          !(typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod())) {
-        var fallbackNo = startupFallbackNo || resolveStartupCategoryNo();
-        if (fallbackNo && select) {
-          categoryCatalog.no = fallbackNo;
-          populateCategorySelectOptions(select, fallbackNo);
-          loadCategoryData(fallbackNo);
-        } else {
-          resetListDisplay();
-        }
+      var fallbackNo = startupFallbackNo || resolveStartupCategoryNo();
+      if (fallbackNo && select) {
+        categoryCatalog.no = fallbackNo;
+        populateCategorySelectOptions(select, fallbackNo);
+        loadCategoryData(fallbackNo);
+      } else {
+        resetListDisplay();
       }
     }
 
-    if (isDurationQuestionMethod()) {
-      loadDurationModeData({ resetPage: true, resort: true, forceFetch: true, pageLoading: true });
-    } else if (isLastDateQuestionMethod()) {
-      loadLastDateModeData({ regenerate: true, forceFetch: true, pageLoading: true });
-    } else if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
-      if (typeof refreshCycleModeHomeList === 'function') {
-        refreshCycleModeHomeList({ forceRedecide: true });
-      }
-    } else {
-      updateListNavButtons();
-    }
+    updateListNavButtons();
     syncDailyStudyStatsDisplay();
     lastEffectiveVisibleCategoriesKey = getEffectiveVisibleCategoriesKey();
     // 先読み対象集合は変わらないが、優先（表示カテゴリ希望ON）を組み直す
@@ -1112,33 +1026,6 @@ function refreshVisibleCategoriesRuntimeUi() {
  */
 function reloadHomeCategoryListFromLocal_() {
   if (!isHomeScreenActive() || !categoryCatalog.ready) {
-    return;
-  }
-  if (isDurationQuestionMethod()) {
-    if (!isActiveLearningSession()) {
-      durationMode.sortedItems = filterItemsByVisibleCategories(
-        (typeof getMemoryAllStudyItems === 'function' ? getMemoryAllStudyItems() : []).slice()
-      );
-      sortItemsForDurationMode(durationMode.sortedItems);
-      durationMode.pageIndex = 0;
-      applyDurationModePageToList();
-    }
-    return;
-  }
-  if (isLastDateQuestionMethod()) {
-    if (!isActiveLearningSession()) {
-      lastDateMode.allItems = filterItemsByVisibleCategories(
-        (typeof getMemoryAllStudyItems === 'function' ? getMemoryAllStudyItems() : []).slice()
-      );
-      sortItemsForLastDatePriorityMode(lastDateMode.allItems);
-      regenerateLastDateModeList();
-    }
-    return;
-  }
-  if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
-    if (!isActiveLearningSession() && typeof refreshCycleModeHomeList === 'function') {
-      refreshCycleModeHomeList({ forceRedecide: false });
-    }
     return;
   }
   if (categoryCatalog.no == null || categoryCatalog.no === '') {

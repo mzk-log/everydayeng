@@ -68,7 +68,7 @@ function bindFieldPlayButton(button, fieldType) {
     pressTimer = setTimeout(function() {
       pressTimer = null;
       if (!pressActive || button.disabled) return;
-      // 取得／再生中は長押し再作成しない（短押し巻き戻し専用）
+      // 取得／再生中は長押し再作成しない（短押しは一時停止／再開）
       if (isFieldAudioBusy()) {
         longPressFired = true;
         return;
@@ -80,7 +80,9 @@ function bindFieldPlayButton(button, fieldType) {
       }
       if (fieldType === 'answer' && typeof isCategoryGuideAwaitingAdvance === 'function' &&
           isCategoryGuideAwaitingAdvance()) {
-        replayCategoryGuideFromWait_(true);
+        if (typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn()) {
+          replayCategoryGuideFromWait_(true);
+        }
       } else if (fieldType === 'answer' && typeof isCompletionAnnounceReplayActive === 'function' &&
           isCompletionAnnounceReplayActive()) {
         replayCompletionAnnounce_(true);
@@ -112,7 +114,9 @@ function bindFieldPlayButton(button, fieldType) {
     if (!wasActive || wasLong || button.disabled) return;
     if (fieldType === 'answer' && typeof isCategoryGuideAwaitingAdvance === 'function' &&
         isCategoryGuideAwaitingAdvance()) {
-      replayCategoryGuideFromWait_(false);
+      if (typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn()) {
+        replayCategoryGuideFromWait_(false);
+      }
       return;
     }
     if (fieldType === 'answer' && typeof isCompletionAnnounceReplayActive === 'function' &&
@@ -121,7 +125,7 @@ function bindFieldPlayButton(button, fieldType) {
       return;
     }
     if (isFieldHtmlAudioPlaying_(fieldType)) {
-      tryRewindPlayingFieldAudio_();
+      tryTogglePausePlayingFieldAudio_();
       return;
     }
     playFieldAudio(fieldType, false);
@@ -168,39 +172,47 @@ function updateFieldPlayButtons() {
     return !!(btn && btn.querySelector('.play-button-spinner'));
   }
 
+  var completionReplayUi = typeof isCompletionAnnounceReplayUiActive === 'function' &&
+    isCompletionAnnounceReplayUiActive();
   var completionReplay = typeof isCompletionAnnounceReplayActive === 'function' &&
     isCompletionAnnounceReplayActive();
   var completionLabel = 'Title';
-  if (completionReplay && categoryAnnounce.completionReplayKind === 'end') {
+  if (completionReplayUi && categoryAnnounce.completionReplayKind === 'end') {
     completionLabel = 'End';
   }
 
   if (answerPlayLabel) {
     if (guideWait) {
       answerPlayLabel.textContent = 'Title';
-    } else if (completionReplay) {
+    } else if (completionReplayUi) {
       answerPlayLabel.textContent = completionLabel;
     } else {
       answerPlayLabel.textContent = 'Ans';
     }
   }
   
+  var bothOn = typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn();
   if (guideWait) {
     if (qBtn && !isLoading(qBtn)) qBtn.disabled = true;
-    if (aBtn && !isLoading(aBtn)) aBtn.disabled = false;
+    if (aBtn && !isLoading(aBtn)) aBtn.disabled = !bothOn;
     if (questionPlaySlot) {
       questionPlaySlot.classList.add('is-inactive');
     }
     if (answerPlaySlot) {
-      answerPlaySlot.classList.remove('is-inactive');
+      if (bothOn) {
+        answerPlaySlot.classList.remove('is-inactive');
+      } else {
+        answerPlaySlot.classList.add('is-inactive');
+      }
     }
     refreshAdvanceNavControls();
     return;
   }
 
-  if (completionReplay) {
+  if (completionReplayUi) {
     var replayBlocked = !!isCategoryTransitionInProgress ||
-      (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy);
+      (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) ||
+      !bothOn;
     if (qBtn && !isLoading(qBtn)) qBtn.disabled = true;
     if (aBtn && !isLoading(aBtn)) aBtn.disabled = replayBlocked;
     if (questionPlaySlot) {
@@ -236,7 +248,7 @@ function updateFieldPlayButtons() {
   var audioBusy = fieldPlay.field !== null;
   var playingQuestion = isFieldHtmlAudioPlaying_('question');
   var playingAnswer = isFieldHtmlAudioPlaying_('answer');
-  // 取得待ちは不可。自欄が実際に再生中だけ短押し巻き戻しのため有効
+  // 取得待ちは不可。自欄セッション中は短押しの一時停止／再開のため有効
   var canPlayQuestion = !!qText && !isImageUrl(qText) && (!audioBusy || playingQuestion);
   if (qBtn && !isLoading(qBtn)) {
     qBtn.disabled = !canPlayQuestion;
@@ -573,7 +585,9 @@ function ensureSilenceRegionsOnHandle_(handle) {
   }
   if (ad.silencePromise) {
     return ad.silencePromise.then(function(regions) {
-      if (fieldPlay.audio === handle) {
+      if (fieldPlay.audio === handle ||
+          (typeof categoryAnnounce !== 'undefined' && categoryAnnounce &&
+           categoryAnnounce.audio === handle)) {
         handle.silenceRegions = regions;
       }
       return regions;
@@ -585,6 +599,17 @@ function ensureSilenceRegionsOnHandle_(handle) {
     ad.silencePromise = null;
     if (fieldPlay.audio && fieldPlay.audio.sourceAudioData === ad) {
       fieldPlay.audio.silenceRegions = regions;
+    }
+    if (typeof categoryAnnounce !== 'undefined' && categoryAnnounce &&
+        categoryAnnounce.audio && categoryAnnounce.audio.sourceAudioData === ad) {
+      categoryAnnounce.audio.silenceRegions = regions;
+    }
+    if (typeof categoryAnnounce !== 'undefined' && categoryAnnounce &&
+        categoryAnnounce.endedReplay &&
+        categoryAnnounce.endedReplay.sourceAudioData === ad &&
+        regions && regions.length) {
+      categoryAnnounce.endedReplay.silenceRegions =
+        typeof regions.slice === 'function' ? regions.slice() : regions;
     }
     return regions;
   }, function() {
@@ -638,10 +663,16 @@ function unmuteHtmlAudioAfterGate_(el, handle) {
     if (!el || !handle || handle.stopped) {
       return;
     }
-    if (fieldPlay.audio !== handle) {
+    var isFieldHandle = fieldPlay.audio === handle;
+    var isAnnounceHandle = typeof categoryAnnounce !== 'undefined' && categoryAnnounce &&
+      categoryAnnounce.audio === handle;
+    if (!isFieldHandle && !isAnnounceHandle) {
       return;
     }
-    if (fieldPlay.userPaused) {
+    if (isFieldHandle && fieldPlay.userPaused) {
+      return;
+    }
+    if (isAnnounceHandle && categoryAnnounce.userPaused) {
       return;
     }
     try {
@@ -969,10 +1000,25 @@ function isNavActionLockedByAudio() {
   if (typeof isCompletionSfxPlaying_ === 'function' && isCompletionSfxPlaying_()) {
     return true;
   }
+  var bothOn = typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn();
   if (typeof isCategoryAnnouncePlaying_ === 'function' && isCategoryAnnouncePlaying_()) {
+    // どちらかオフの案内一時停止中は Ans／Next を受け付ける
+    if (!(typeof categoryAnnounce !== 'undefined' && categoryAnnounce &&
+        categoryAnnounce.userPaused && !bothOn)) {
+      return true;
+    }
+  }
+  if (uiSfx.clickPlaying) {
     return true;
   }
-  return uiSfx.clickPlaying || isFieldAudioBusy();
+  if (!isFieldAudioBusy()) {
+    return false;
+  }
+  // どちらかオフの一時停止中は Ans／Next を受け付ける
+  if (fieldPlay.userPaused && !bothOn) {
+    return false;
+  }
+  return true;
 }
 
 function clearAudioBusyWatchdogs_() {
@@ -1616,7 +1662,6 @@ function processGasAudioFetchQueue() {
   } else if (
     !isAddStudyDeferringAudio_() &&
     ENABLE_AUDIO_PREFETCH &&
-    !audioPrefetch.stopped &&
     !audioPrefetch.playBlocked &&
     !isFieldAudioBusy() &&
     studyAudioPrepare.queue.length > 0
@@ -1650,15 +1695,19 @@ function processGasAudioFetchQueue() {
         done();
       }
       if (prepJob && prepJob.kind === 'categoryGuide') {
-        prefetchOneCategoryGuide_(prepJob, signal, generation, function() {
-          noteStudyAudioPrepareProgressStep_();
+        prefetchOneCategoryGuide_(prepJob, signal, generation, function(requeued) {
+          if (!requeued) {
+            noteStudyAudioPrepareProgressStep_();
+          }
           afterPrep();
         });
         return;
       }
       if (prepJob && (prepJob.kind === 'categoryEnd' || prepJob.kind === 'questionIndex')) {
-        prefetchOneCategoryEnd_(prepJob, signal, generation, function() {
-          noteStudyAudioPrepareProgressStep_();
+        prefetchOneCategoryEnd_(prepJob, signal, generation, function(requeued) {
+          if (!requeued) {
+            noteStudyAudioPrepareProgressStep_();
+          }
           afterPrep();
         });
         return;
@@ -1719,6 +1768,10 @@ function processGasAudioFetchQueue() {
     ) {
       onAudioPrefetchQueueIdle_();
     }
+    if (resumePrefetchAfterStartCancel_ && !audioFetch.running) {
+      resumePrefetchAfterStartCancel_ = false;
+      scheduleAudioPrefetch();
+    }
   }
 
   try {
@@ -1738,6 +1791,7 @@ function handleAudioFetchAbortOrTimeout(fieldType) {
   // ここでは addStudy busy を触らない（停止は stopCurrentAudioPlayback／再生終了側）
   if (fieldPlay.field === fieldType) {
     fieldPlay.field = null;
+    fieldPlay.fetchGen = null;
     fieldPlay.userPaused = false;
   }
   updateFieldPlayButtons();
@@ -1748,6 +1802,21 @@ function handleAudioFetchAbortOrTimeout(fieldType) {
   if (fieldType === 'question') {
     onQuestionAudioSettled('abort');
   }
+}
+
+/**
+ * 世代が進んだ本問取得のあと、この取得がまだ欄を持っているときだけ表示を戻す
+ * @param {string} fieldType
+ * @param {number} generation
+ */
+function restoreStaleFieldAudioFetch_(fieldType, generation) {
+  if (!fieldType || fieldPlay.fetchGen !== generation) {
+    return;
+  }
+  if (fieldPlay.field !== fieldType) {
+    return;
+  }
+  handleAudioFetchAbortOrTimeout(fieldType);
 }
 
 /**
@@ -1780,6 +1849,7 @@ function stopCurrentAudioPlayback(options) {
   releaseCurrentAudioElement();
   if (!options.preserveBusy) {
     fieldPlay.field = null;
+    fieldPlay.fetchGen = null;
     fieldPlay.userPaused = false;
     if (!options.keepEndedReplay) {
       clearFieldEndedReplay_();
@@ -1815,9 +1885,6 @@ function stopCurrentAudioPlayback(options) {
  * @returns {string}
  */
 function getSheetAudioFieldType(displayFieldType) {
-  if (isSwapQAEnabled()) {
-    return displayFieldType === 'question' ? 'answer' : 'question';
-  }
   return displayFieldType === 'answer' ? 'answer' : 'question';
 }
 
@@ -1953,6 +2020,109 @@ function markAudioPrefetchAuthStopped_() {
   if (typeof syncAudioStockStatusUi === 'function') {
     syncAudioStockStatusUi();
   }
+}
+
+/**
+ * Drive／TTS 応答や例外から認証失敗文を取り出す
+ * @param {*} errorOrData
+ * @returns {string}
+ */
+function audioAuthFailureMessage_(errorOrData) {
+  var msg = '';
+  if (errorOrData && typeof errorOrData === 'object') {
+    if (errorOrData.error) {
+      msg = String(errorOrData.error);
+    } else if (errorOrData.message) {
+      msg = String(errorOrData.message);
+    }
+  } else if (errorOrData) {
+    msg = String(errorOrData);
+  }
+  if (msg && typeof isGoogleAuthFailureMessage === 'function' &&
+      isGoogleAuthFailureMessage(msg)) {
+    return msg;
+  }
+  return '';
+}
+
+/**
+ * Start／追加の準備中か
+ * @returns {boolean}
+ */
+function isStudyAudioPrepareNetActive_() {
+  var startBusy = typeof startAudioPrepare !== 'undefined' && startAudioPrepare &&
+    startAudioPrepare.busy;
+  var addBusy = typeof addStudy !== 'undefined' && addStudy && addStudy.awaitingAudioPrepare;
+  return !!(startBusy || addBusy);
+}
+
+/**
+ * 準備ジョブの認証失敗。先読みは止め、Start／追加の残り準備は打ち切って待ちを解く
+ */
+function finishPrepareAuthFail_(generation) {
+  if (generation != null && generation !== audioFetch.generation) {
+    return;
+  }
+  markAudioPrefetchAuthStopped_();
+  if (isStudyAudioPrepareNetActive_() && typeof studyAudioPrepare !== 'undefined' &&
+      studyAudioPrepare) {
+    studyAudioPrepare.queue = [];
+  }
+}
+
+/**
+ * Start／追加の準備で認証失敗したとき、TTS せずログイン処理へ進む
+ * @param {number} generation
+ * @param {*} [errorOrData]
+ */
+function handlePrepareAuthFail_(generation, errorOrData) {
+  if (generation != null && generation !== audioFetch.generation) {
+    return;
+  }
+  var msg = audioAuthFailureMessage_(errorOrData) ||
+    'Access denied: Session expired. Please sign in with Google.';
+  var startBusy = typeof startAudioPrepare !== 'undefined' && startAudioPrepare &&
+    startAudioPrepare.busy;
+  var addBusy = typeof addStudy !== 'undefined' && addStudy && addStudy.awaitingAudioPrepare;
+  finishPrepareAuthFail_(generation);
+  if (startBusy && typeof cancelStartAudioPrepare_ === 'function') {
+    cancelStartAudioPrepare_();
+  }
+  if (addBusy) {
+    if (typeof studyAudioPrepare !== 'undefined' && studyAudioPrepare) {
+      studyAudioPrepare.waiters = [];
+    }
+    addStudy.awaitingAudioPrepare = false;
+    if (typeof handleAddStudyItemAuthFailure_ === 'function') {
+      handleAddStudyItemAuthFailure_(msg);
+    } else if (typeof showError === 'function') {
+      showError(msg);
+    }
+    if (typeof finishAddStudyItemFormConfirm === 'function') {
+      finishAddStudyItemFormConfirm();
+    }
+    return;
+  }
+  if (typeof showError === 'function') {
+    showError(msg);
+  }
+}
+
+/**
+ * 本問取得などで中断された Start／追加の準備ジョブをキュー先頭へ戻す
+ * @param {Object} job
+ * @returns {boolean}
+ */
+function requeueInterruptedPrepareJob_(job) {
+  var startBusy = typeof startAudioPrepare !== 'undefined' && startAudioPrepare &&
+    startAudioPrepare.busy;
+  var addBusy = typeof addStudy !== 'undefined' && addStudy && addStudy.awaitingAudioPrepare;
+  if (!(startBusy || addBusy) || !job || typeof studyAudioPrepare === 'undefined' ||
+      !studyAudioPrepare) {
+    return false;
+  }
+  studyAudioPrepare.queue.unshift(job);
+  return true;
 }
 
 /**
@@ -2135,7 +2305,7 @@ function playFieldAudio(fieldType, forceRefresh, options) {
  * 問題追加一覧：保存済み本文の出題／解答を再生（自動再生なし）
  * 短押しで同一欄再押しなら停止。長押し（forceRefresh）は Drive を読まず再TTS
  * @param {Object} item
- * @param {'question'|'answer'} fieldType - シート列（入替設定の影響を受けない）
+ * @param {'question'|'answer'} fieldType - シート列
  * @param {boolean} [forceRefresh=false]
  */
 function playAddStudyItemFieldAudio(item, fieldType, forceRefresh) {
@@ -2280,10 +2450,12 @@ function playAddStudyItemFieldAudio(item, fieldType, forceRefresh) {
  */
 function enqueuePlayAudioFetch(text, voiceGender, speed, fieldType, sheetField, item, settleAudioNetwork, forceRefresh) {
   enqueueGasAudioFetch(function(signal, generation, done) {
+    fieldPlay.fetchGen = generation;
     ensureFreshGoogleAuthToken(function() {
       if (generation !== audioFetch.generation) {
-      done();
-      settleAudioNetwork();
+        restoreStaleFieldAudioFetch_(fieldType, generation);
+        done();
+        settleAudioNetwork();
         return;
       }
       var after = function() {
@@ -2401,6 +2573,7 @@ function clearAllAudioIdbClips_() {
       tx.objectStore(AUDIO_IDB_STORE).clear();
       if (typeof audioStock !== 'undefined' && audioStock) {
         audioStock.idbIds = {};
+        audioStock.idbHashes = {};
         audioStock.idbReady = 0;
         audioStock.idbInventoryReady = false;
         audioStock.idbStatsAt = 0;
@@ -2584,6 +2757,10 @@ function markAudioIdbIdReady_(idbId) {
     audioStock.idbReady = (audioStock.idbReady || 0) + 1;
   }
   invalidateCategoryIdbProgressCache();
+  if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy &&
+      typeof refreshStartAudioPrepareProgressUi_ === 'function') {
+    refreshStartAudioPrepareProgressUi_();
+  }
 }
 
 /**
@@ -2690,7 +2867,8 @@ function scanAudioIdbMeta_(store, onDone) {
     rows.push({
       id: row.id,
       byteLength: Number(row.byteLength || 0),
-      timestamp: Number(row.timestamp || 0)
+      timestamp: Number(row.timestamp || 0),
+      textHash: row.textHash ? String(row.textHash) : ''
     });
     cursor.continue();
   };
@@ -2741,6 +2919,9 @@ function evictAudioIdbIfNeeded(incomingBytes, onReady) {
           if (audioStock.idbIds && rows[i].id && audioStock.idbIds[rows[i].id]) {
             delete audioStock.idbIds[rows[i].id];
             audioStock.idbReady = Math.max(0, (audioStock.idbReady || 0) - 1);
+          }
+          if (audioStock.idbHashes && rows[i].id && audioStock.idbHashes[rows[i].id]) {
+            delete audioStock.idbHashes[rows[i].id];
           }
           i++;
         }
@@ -2823,6 +3004,75 @@ function categoryGuideIdbId_(categoryNo, voice, speed) {
 }
 
 /**
+ * 開始案内の本文ハッシュ（再生時の IdB 照合と同じ）
+ * @param {string} text
+ * @param {string} [voice]
+ * @param {string} [speed]
+ * @returns {string}
+ */
+function categoryGuideExpectedHash_(text, voice, speed) {
+  var phrase = normalizeTextForTTS(text || '');
+  var v = voice || AUDIO_VOICE_DEFAULT;
+  var sp = speed || AUDIO_SPEED_FIXED;
+  return hashText(phrase + '_' + v + '_' + sp);
+}
+
+/**
+ * IdB メタの textHash を記録する
+ * @param {string} idbId
+ * @param {string} textHash
+ */
+function noteAudioIdbHash_(idbId, textHash) {
+  if (!idbId || !textHash) {
+    return;
+  }
+  if (!audioStock.idbHashes) {
+    audioStock.idbHashes = {};
+  }
+  audioStock.idbHashes[idbId] = String(textHash);
+}
+
+/**
+ * 開始案内の cg_ が、今の本文ハッシュと一致するか
+ * @param {string|number} categoryNo
+ * @param {string} text
+ * @param {string} [voice]
+ * @param {string} [speed]
+ * @returns {boolean}
+ */
+function isCategoryGuideIdbCurrent_(categoryNo, text, voice, speed) {
+  if (categoryNo == null || String(categoryNo) === '') {
+    return false;
+  }
+  var v = voice || AUDIO_VOICE_DEFAULT;
+  var sp = speed || AUDIO_SPEED_FIXED;
+  var stableId = categoryGuideIdbId_(categoryNo, v, sp);
+  if (!(audioStock.idbIds && audioStock.idbIds[stableId])) {
+    return false;
+  }
+  var have = audioStock.idbHashes && audioStock.idbHashes[stableId];
+  if (!have) {
+    return false;
+  }
+  return String(have) === String(categoryGuideExpectedHash_(text, v, sp));
+}
+
+/**
+ * 先読み／準備ジョブの IdB が今の本文で済か
+ * @param {{kind?: string, idbId?: string, categoryNo?: *, text?: string, voice?: string, speed?: string}|null} job
+ * @returns {boolean}
+ */
+function isIdbJobCurrent_(job) {
+  if (!job || !job.idbId) {
+    return false;
+  }
+  if (job.kind === 'categoryGuide') {
+    return isCategoryGuideIdbCurrent_(job.categoryNo, job.text, job.voice, job.speed);
+  }
+  return !!(audioStock.idbIds && audioStock.idbIds[job.idbId]);
+}
+
+/**
  * 「{名前}、終わり」が端末 IdB にあるか
  * @param {Object|null} cat
  * @returns {boolean|null} null=対象外または確認中／true=済／false=未
@@ -2853,8 +3103,8 @@ function isCategoryGuideAudioReady_(cat) {
     return null;
   }
   var voice = (typeof getAudioVoice === 'function') ? getAudioVoice('question') : AUDIO_VOICE_DEFAULT;
-  var stableId = categoryGuideIdbId_(cat.no, voice, AUDIO_SPEED_FIXED);
-  if (audioStock.idbIds && audioStock.idbIds[stableId]) {
+  // cg_ は今の本文ハッシュと一致するときだけ済（表示順・名前変更後の旧音声は未完成）
+  if (isCategoryGuideIdbCurrent_(cat.no, text, voice, AUDIO_SPEED_FIXED)) {
     return true;
   }
   // 旧：本文ハッシュキーで保存済みのものも済とみなす
@@ -3470,6 +3720,7 @@ function refreshAudioIdbStats(onDone) {
   openAudioIdb().then(function(db) {
     if (!db) {
       audioStock.idbIds = {};
+      audioStock.idbHashes = {};
       audioStock.idbReady = 0;
       audioStock.idbBytes = 0;
       audioStock.idbInventoryReady = true;
@@ -3492,10 +3743,14 @@ function refreshAudioIdbStats(onDone) {
           var bytes = 0;
           var ready = 0;
           var have = {};
+          var hashes = {};
           rows.forEach(function(row) {
             bytes += Number(row.byteLength || 0);
             if (row && row.id) {
               have[row.id] = true;
+              if (row.textHash) {
+                hashes[row.id] = String(row.textHash);
+              }
             }
           });
           targets.forEach(function(job) {
@@ -3504,6 +3759,7 @@ function refreshAudioIdbStats(onDone) {
             }
           });
           audioStock.idbIds = have;
+          audioStock.idbHashes = hashes;
           audioStock.idbBytes = bytes;
           audioStock.idbReady = ready;
           audioStock.idbInventoryReady = true;
@@ -3612,6 +3868,9 @@ function clearStaleAudioIdbId_(idbId) {
     return;
   }
   delete audioStock.idbIds[idbId];
+  if (audioStock.idbHashes && audioStock.idbHashes[idbId]) {
+    delete audioStock.idbHashes[idbId];
+  }
   if (audioStock.idbReady > 0) {
     audioStock.idbReady -= 1;
   }
@@ -3990,6 +4249,7 @@ function fetchAudioFromDriveOrTts(text, voiceGender, speed, fieldType, sheetFiel
     return;
   }
   fieldPlay.field = fieldType || null;
+  fieldPlay.fetchGen = generation;
   showPlayButtonLoading(fieldType);
   refreshAdvanceNavControls();
   beginLoadDiag('run', 'Drv', AUDIO_FETCH_MAX_ATTEMPTS, {
@@ -3998,6 +4258,7 @@ function fetchAudioFromDriveOrTts(text, voiceGender, speed, fieldType, sheetFiel
 
   function attemptDrive(attemptIndex) {
     if (generation !== audioFetch.generation) {
+      restoreStaleFieldAudioFetch_(fieldType, generation);
       done();
       return;
     }
@@ -4029,6 +4290,7 @@ function fetchAudioFromDriveOrTts(text, voiceGender, speed, fieldType, sheetFiel
     })
     .then(function(data) {
       if (generation !== audioFetch.generation) {
+        restoreStaleFieldAudioFetch_(fieldType, generation);
         done();
         return;
       }
@@ -4069,6 +4331,7 @@ function fetchAudioFromDriveOrTts(text, voiceGender, speed, fieldType, sheetFiel
     })
     .catch(function(error) {
       if (generation !== audioFetch.generation) {
+        restoreStaleFieldAudioFetch_(fieldType, generation);
         done();
         return;
       }
@@ -4122,6 +4385,7 @@ function fetchAudioFromAPI(text, voiceGender, speed, fieldType, item, sheetField
     return;
   }
   fieldPlay.field = fieldType || null;
+  fieldPlay.fetchGen = (generation == null) ? audioFetch.generation : generation;
   showPlayButtonLoading(fieldType);
   refreshAdvanceNavControls();
 
@@ -4147,6 +4411,7 @@ function fetchAudioFromAPI(text, voiceGender, speed, fieldType, item, sheetField
 
   function attemptTts(attemptIndex) {
     if (gen !== audioFetch.generation) {
+      restoreStaleFieldAudioFetch_(fieldType, gen);
       finish();
       return;
     }
@@ -4168,6 +4433,7 @@ function fetchAudioFromAPI(text, voiceGender, speed, fieldType, item, sheetField
     postGasJson(params, { signal: signal })
     .then(function(data) {
       if (gen !== audioFetch.generation) {
+        restoreStaleFieldAudioFetch_(fieldType, gen);
         finish();
         return;
       }
@@ -4209,6 +4475,7 @@ function fetchAudioFromAPI(text, voiceGender, speed, fieldType, item, sheetField
     })
     .catch(function(error) {
       if (gen !== audioFetch.generation) {
+        restoreStaleFieldAudioFetch_(fieldType, gen);
         finish();
         return;
       }
@@ -4279,8 +4546,6 @@ function collectAudioPrefetchItems() {
     });
   }
   addList(categoryCatalog.items);
-  addList(durationMode.sortedItems);
-  addList(lastDateMode.allItems);
   Object.keys(categoryCatalog.byNo).forEach(function(key) {
     addList(categoryCatalog.byNo[key]);
   });
@@ -4404,6 +4669,10 @@ function onAudioPrefetchQueueIdle_() {
     if (studyReady && !categoryGuidePrefetchPending_()) {
       return;
     }
+    // 失敗バックオフ中は約30秒の再確認で上書きしない
+    if (audioPrefetch.recheckTimer) {
+      return;
+    }
     armAudioPrefetchRecheck_(AUDIO_PREFETCH_RECHECK_MS);
   });
 }
@@ -4427,8 +4696,7 @@ function collectCategoryGuidePrefetchJobs_() {
   var speed = AUDIO_SPEED_FIXED;
   var cats = (typeof getConfigurableCategories === 'function') ? getConfigurableCategories() : [];
   var focusNo = '';
-  var cross = (typeof isCrossCategoryQuestionMethod === 'function') && isCrossCategoryQuestionMethod();
-  if (!cross && categoryCatalog && categoryCatalog.no != null && categoryCatalog.no !== '') {
+  if (categoryCatalog && categoryCatalog.no != null && categoryCatalog.no !== '') {
     focusNo = String(categoryCatalog.no);
   }
   var jobs = [];
@@ -4463,8 +4731,7 @@ function collectCategoryGuidePrefetchJobs_() {
 function collectQuestionIndexPrefetchJobs_() {
   var cats = (typeof getConfigurableCategories === 'function') ? getConfigurableCategories() : [];
   var focusNo = '';
-  var cross = (typeof isCrossCategoryQuestionMethod === 'function') && isCrossCategoryQuestionMethod();
-  if (!cross && categoryCatalog && categoryCatalog.no != null && categoryCatalog.no !== '') {
+  if (categoryCatalog && categoryCatalog.no != null && categoryCatalog.no !== '') {
     focusNo = String(categoryCatalog.no);
   }
   var jobs = [];
@@ -4498,8 +4765,7 @@ function collectCategoryEndPrefetchJobs_() {
   var speed = AUDIO_SPEED_FIXED;
   var cats = (typeof getConfigurableCategories === 'function') ? getConfigurableCategories() : [];
   var focusNo = '';
-  var cross = (typeof isCrossCategoryQuestionMethod === 'function') && isCrossCategoryQuestionMethod();
-  if (!cross && categoryCatalog && categoryCatalog.no != null && categoryCatalog.no !== '') {
+  if (categoryCatalog && categoryCatalog.no != null && categoryCatalog.no !== '') {
     focusNo = String(categoryCatalog.no);
   }
   var jobs = [];
@@ -4542,7 +4808,7 @@ function categoryGuidePrefetchPending_() {
     if (getCachedAudio(job.text, job.voice, job.speed)) {
       continue;
     }
-    if (audioStock.idbIds && audioStock.idbIds[job.idbId]) {
+    if (isIdbJobCurrent_(job)) {
       continue;
     }
     return true;
@@ -4561,6 +4827,19 @@ function noteCategoryGuideCached_(idbId) {
   markAudioIdbIdReady_(idbId);
   if (typeof syncAudioStockStatusUi === 'function') {
     syncAudioStockStatusUi();
+  }
+}
+
+var resumePrefetchAfterStartCancel_ = false;
+
+/**
+ * T2 開始中止のあと、通信中止が終わってから TOP の先読みを再開する
+ */
+function resumeAudioPrefetchAfterStartCancel_() {
+  resumePrefetchAfterStartCancel_ = true;
+  if (!audioFetch.running) {
+    resumePrefetchAfterStartCancel_ = false;
+    scheduleAudioPrefetch();
   }
 }
 
@@ -4586,14 +4865,20 @@ function scheduleAudioPrefetch() {
     return;
   }
   if (isAddStudyDeferringAudio_()) {
-    armAudioPrefetchRecheck_(AUDIO_PREFETCH_RECHECK_MS);
+    // 失敗後の待ちが残っていれば上書きしない
+    if (!audioPrefetch.recheckTimer) {
+      armAudioPrefetchRecheck_(AUDIO_PREFETCH_RECHECK_MS);
+    }
     return;
   }
   if (audioFetch.prefetchQueue.length > 0 || audioFetch.prefetchRunning) {
     return;
   }
   if (isFieldAudioBusy() || audioPrefetch.playBlocked) {
-    armAudioPrefetchRecheck_(AUDIO_PREFETCH_RECHECK_MS);
+    // 失敗後の待ちが残っていれば上書きしない
+    if (!audioPrefetch.recheckTimer) {
+      armAudioPrefetchRecheck_(AUDIO_PREFETCH_RECHECK_MS);
+    }
     return;
   }
   clearAudioPrefetchRecheck_();
@@ -4728,8 +5013,8 @@ function scheduleAudioPrefetch() {
   var queued = 0;
   jobs.forEach(function(job) {
     if (getCachedAudio(job.text, job.voice, job.speed)) {
-      // Mem だけでスキップせず、IdB 未書き込みなら書き戻す
-      if (!(audioStock.idbIds && audioStock.idbIds[job.idbId])) {
+      // Mem だけでスキップせず、IdB 未書き込み／本文不一致なら書き戻す
+      if (!isIdbJobCurrent_(job)) {
         if (job.kind === 'categoryGuide') {
           ensureCategoryGuidePersistedToIdb_(job);
         } else {
@@ -4738,7 +5023,7 @@ function scheduleAudioPrefetch() {
       }
       return;
     }
-    if (audioStock.idbIds && audioStock.idbIds[job.idbId]) {
+    if (isIdbJobCurrent_(job)) {
       return;
     }
     queued += 1;
@@ -4849,6 +5134,14 @@ function prefetchOneDriveAudio(job, signal, generation, done) {
             done();
             return;
           }
+          if (audioAuthFailureMessage_(data)) {
+            finishLoadDiag('run', loadDiagStatusFromError(data.error), { ok: false });
+            if (generation === audioFetch.generation) {
+              markAudioPrefetchAuthStopped_();
+            }
+            done();
+            return;
+          }
           finishLoadDiag('run', 'miss', { ok: false });
           audioPrefetch.failStreak = 0;
           done();
@@ -4864,20 +5157,137 @@ function prefetchOneDriveAudio(job, signal, generation, done) {
             return;
           }
           finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
+          if (audioAuthFailureMessage_(error)) {
+            markAudioPrefetchAuthStopped_();
+            done();
+            return;
+          }
           noteAudioPrefetchFailure_();
           done();
         });
     }, function() {
-      markAudioPrefetchAuthStopped_();
+      if (generation === audioFetch.generation) {
+        markAudioPrefetchAuthStopped_();
+      }
       done();
     });
   });
 }
 
 /**
+ * Start準備中か（先読みと打ち切り・リトライ方針を分ける）
+ * @returns {boolean}
+ */
+function isStartPrepareNetPolicy_() {
+  return !!(typeof startAudioPrepare !== 'undefined' && startAudioPrepare &&
+    startAudioPrepare.busy);
+}
+
+/**
+ * 準備1回分の打ち切り。Start準備は親 abort を切らず、再試行できるようにする
+ * @param {AbortSignal|null} parentSignal
+ * @returns {{signal: AbortSignal|null, timedOut: function(): boolean, clear: function(): void, startPolicy: boolean}}
+ */
+function beginAudioPrepareAttempt_(parentSignal) {
+  var startPolicy = isStartPrepareNetPolicy_();
+  var timeoutMs = (startPolicy && typeof AUDIO_START_PREPARE_TIMEOUT_MS === 'number')
+    ? AUDIO_START_PREPARE_TIMEOUT_MS
+    : AUDIO_PREFETCH_TIMEOUT_MS;
+  var nested = null;
+  var attemptSignal = parentSignal;
+  if (startPolicy && typeof AbortController !== 'undefined') {
+    nested = new AbortController();
+    attemptSignal = nested.signal;
+    if (parentSignal) {
+      if (parentSignal.aborted) {
+        nested.abort();
+      } else if (typeof parentSignal.addEventListener === 'function') {
+        parentSignal.addEventListener('abort', function() {
+          try {
+            nested.abort();
+          } catch (eNest) {
+            // ignore
+          }
+        });
+      }
+    }
+  }
+  var timedOut = false;
+  var timeoutId = setTimeout(function() {
+    timedOut = true;
+    try {
+      if (startPolicy && nested) {
+        nested.abort();
+      } else if (audioFetch.abort) {
+        audioFetch.abort.abort();
+      }
+    } catch (eAbort) {
+      // ignore
+    }
+  }, timeoutMs);
+  return {
+    signal: attemptSignal,
+    timedOut: function() {
+      return timedOut;
+    },
+    clear: function() {
+      clearTimeout(timeoutId);
+    },
+    startPolicy: startPolicy
+  };
+}
+
+/**
+ * Start準備の一時失敗を再試行してよいか
+ * @param {number} attemptIndex
+ * @param {*} error
+ * @param {boolean} timedOut
+ * @param {AbortSignal|null} parentSignal
+ * @returns {boolean}
+ */
+function canRetryStartPrepareAttempt_(attemptIndex, error, timedOut, parentSignal) {
+  if (!isStartPrepareNetPolicy_()) {
+    return false;
+  }
+  if (audioAuthFailureMessage_(error)) {
+    return false;
+  }
+  if (parentSignal && parentSignal.aborted) {
+    return false;
+  }
+  if (attemptIndex + 1 >= AUDIO_FETCH_MAX_ATTEMPTS) {
+    return false;
+  }
+  if (timedOut) {
+    return true;
+  }
+  if (error && isAbortError(error)) {
+    return false;
+  }
+  if (error && typeof isTransientAudioNetworkError === 'function' &&
+      isTransientAudioNetworkError(error)) {
+    return true;
+  }
+  var msg = error && (error.message || error);
+  return !!(msg && typeof isTransientAudioBusinessError === 'function' &&
+    isTransientAudioBusinessError(String(msg)));
+}
+
+/**
+ * Start準備リトライ待ち
+ * @param {number} attemptIndex
+ * @param {function(): void} fn
+ */
+function delayStartPrepareRetry_(attemptIndex, fn) {
+  var delay = AUDIO_FETCH_RETRY_BASE_DELAY_MS * Math.pow(2, attemptIndex);
+  setTimeout(fn, delay);
+}
+
+/**
  * カテゴリ案内の先読み1本。
  * 通常：Drive hit のみ（miss は TTS しない）。
  * 英語枠（Category. …）：旧日本語 Drive を避け、TTS → IdB／Mem（Drive へも保存）。
+ * Start準備：日本語枠も Drive miss なら TTS。1回約60秒・最大3回。
  */
 function prefetchOneCategoryGuide_(job, signal, generation, done) {
   if (generation !== audioFetch.generation) {
@@ -4891,7 +5301,7 @@ function prefetchOneCategoryGuide_(job, signal, generation, done) {
   var englishGuide = isEnglishCategoryGuidePhrase_(job.text);
   getCategoryGuideFromIdb_(job.categoryNo, job.text, job.voice, job.speed, function(cached) {
     if (cached) {
-      if (cached.source === 'indexedDB' || (audioStock.idbIds && audioStock.idbIds[job.idbId])) {
+      if (isCategoryGuideIdbCurrent_(job.categoryNo, job.text, job.voice, job.speed)) {
         noteCategoryGuideCached_(job.idbId);
         done();
         return;
@@ -4901,114 +5311,229 @@ function prefetchOneCategoryGuide_(job, signal, generation, done) {
       });
       return;
     }
+    if (!isAudioDownloadEnabled()) {
+      done();
+      return;
+    }
     ensureFreshGoogleAuthToken(function() {
       if (generation !== audioFetch.generation) {
         done();
         return;
       }
-      beginLoadDiag('run', '先読み', 1, {
-        status: englishGuide ? 'TTS' : '取得中',
-        queueWait: audioFetch.prefetchQueue.length
-      });
-      var timedOut = false;
-      var timeoutId = setTimeout(function() {
-        timedOut = true;
-        try {
-          if (signal && typeof signal.throwIfAborted !== 'function' && audioFetch.abort) {
-            audioFetch.abort.abort();
-          } else if (audioFetch.abort) {
-            audioFetch.abort.abort();
-          }
-        } catch (eAbort) {
-          // ignore
-        }
-      }, AUDIO_PREFETCH_TIMEOUT_MS);
+      if (!isAudioDownloadEnabled()) {
+        done();
+        return;
+      }
+      var startPolicy = isStartPrepareNetPolicy_();
+      var allowGuideTts = englishGuide || startPolicy;
 
-      if (englishGuide) {
-        synthesizeTtsAudioContent_(job.text, job.voice, job.speed, signal)
+      function finishGuideOk_(audioContent) {
+        rememberCategoryGuideAudio_(job.text, audioContent, job.voice, job.speed, job.categoryNo);
+        if (typeof saveCategoryGuideDriveAudio_ === 'function') {
+          saveCategoryGuideDriveAudio_(job.categoryNo, audioContent, job.voice, job.speed, job.text);
+        }
+        finishLoadDiag('run', 'OK', { ok: true, bytes: String(audioContent).length });
+        audioPrefetch.failStreak = 0;
+        done();
+      }
+
+      function runGuideTts_(attemptIndex) {
+        if (generation !== audioFetch.generation) {
+          done();
+          return;
+        }
+        beginLoadDiag('run', startPolicy ? '準備' : '先読み', startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1, {
+          status: 'TTS',
+          attempt: attemptIndex,
+          maxAttempts: startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1,
+          queueWait: audioFetch.prefetchQueue.length
+        });
+        var attempt = beginAudioPrepareAttempt_(signal);
+        synthesizeTtsAudioContent_(job.text, job.voice, job.speed, attempt.signal)
           .then(function(audioContent) {
-            if (timedOut) {
+            if (attempt.timedOut()) {
               throw new Error('タイムアウト');
             }
-            clearTimeout(timeoutId);
+            attempt.clear();
             if (generation !== audioFetch.generation) {
               done();
               return;
             }
-            rememberCategoryGuideAudio_(job.text, audioContent, job.voice, job.speed, job.categoryNo);
-            if (typeof saveCategoryGuideDriveAudio_ === 'function') {
-              saveCategoryGuideDriveAudio_(job.categoryNo, audioContent, job.voice, job.speed, job.text);
-            }
-            finishLoadDiag('run', 'OK', { ok: true, bytes: String(audioContent).length });
-            audioPrefetch.failStreak = 0;
-            done();
+            finishGuideOk_(audioContent);
           })
           .catch(function(error) {
-            clearTimeout(timeoutId);
-            if (generation !== audioFetch.generation || isAbortError(error)) {
+            var timedOut = attempt.timedOut();
+            attempt.clear();
+            if (generation !== audioFetch.generation) {
+              done();
+              return;
+            }
+            if (canRetryStartPrepareAttempt_(attemptIndex, error, timedOut, signal)) {
+              delayStartPrepareRetry_(attemptIndex, function() {
+                runGuideTts_(attemptIndex + 1);
+              });
+              return;
+            }
+            if (isAbortError(error) || timedOut) {
+              var ttsRequeued = false;
               if (timedOut) {
                 finishLoadDiag('run', 'timeout', { ok: false });
-                noteAudioPrefetchFailure_();
+                if (!startPolicy) {
+                  noteAudioPrefetchFailure_();
+                }
+              } else {
+                ttsRequeued = requeueInterruptedPrepareJob_(job);
+              }
+              done(ttsRequeued);
+              return;
+            }
+            finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
+            if (audioAuthFailureMessage_(error)) {
+              if (isStudyAudioPrepareNetActive_()) {
+                handlePrepareAuthFail_(generation, error);
+              } else if (generation === audioFetch.generation) {
+                markAudioPrefetchAuthStopped_();
               }
               done();
               return;
             }
-            finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
-            noteAudioPrefetchFailure_();
-            done();
-          });
-        return;
-      }
-
-      var params = new URLSearchParams();
-      params.append('action', 'getDriveAudio');
-      params.append('field', 'category');
-      params.append('categoryNo', String(job.categoryNo));
-      params.append('voiceGender', job.voice);
-      params.append('speed', job.speed);
-      appendAuthParams(params);
-      params.append('referer', window.location.origin || '');
-
-      postGasJson(params, {
-        signal: signal,
-        httpErrorPrefix: 'drive fetch failed: '
-      })
-        .then(function(data) {
-          if (timedOut) {
-            throw new Error('タイムアウト');
-          }
-          clearTimeout(timeoutId);
-          if (generation !== audioFetch.generation) {
-            done();
-            return;
-          }
-          if (data && data.success && data.found && data.audioContent) {
-            rememberCategoryGuideAudio_(job.text, data.audioContent, job.voice, job.speed, job.categoryNo);
-            finishLoadDiag('run', 'OK', { ok: true, bytes: String(data.audioContent).length });
-            audioPrefetch.failStreak = 0;
-            done();
-            return;
-          }
-          finishLoadDiag('run', 'miss', { ok: false });
-          audioPrefetch.failStreak = 0;
-          done();
-        })
-        .catch(function(error) {
-          clearTimeout(timeoutId);
-          if (generation !== audioFetch.generation || isAbortError(error)) {
-            if (timedOut) {
-              finishLoadDiag('run', 'timeout', { ok: false });
+            if (!startPolicy) {
               noteAudioPrefetchFailure_();
             }
             done();
-            return;
-          }
-          finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
-          noteAudioPrefetchFailure_();
+          });
+      }
+
+      function runGuideDrive_(attemptIndex) {
+        if (generation !== audioFetch.generation) {
           done();
+          return;
+        }
+        beginLoadDiag('run', startPolicy ? '準備' : '先読み', startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1, {
+          status: '取得中',
+          attempt: attemptIndex,
+          maxAttempts: startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1,
+          queueWait: audioFetch.prefetchQueue.length
         });
+        var attempt = beginAudioPrepareAttempt_(signal);
+        var params = new URLSearchParams();
+        params.append('action', 'getDriveAudio');
+        params.append('field', 'category');
+        params.append('categoryNo', String(job.categoryNo));
+        params.append('voiceGender', job.voice);
+        params.append('speed', job.speed);
+        appendAuthParams(params);
+        params.append('referer', window.location.origin || '');
+
+        postGasJson(params, {
+          signal: attempt.signal,
+          httpErrorPrefix: 'drive fetch failed: '
+        })
+          .then(function(data) {
+            if (attempt.timedOut()) {
+              throw new Error('タイムアウト');
+            }
+            attempt.clear();
+            if (generation !== audioFetch.generation) {
+              done();
+              return;
+            }
+            if (data && data.success && data.found && data.audioContent) {
+              rememberCategoryGuideAudio_(job.text, data.audioContent, job.voice, job.speed, job.categoryNo);
+              finishLoadDiag('run', 'OK', { ok: true, bytes: String(data.audioContent).length });
+              audioPrefetch.failStreak = 0;
+              done();
+              return;
+            }
+            var businessError = (data && data.error) ? String(data.error) : '';
+            if (audioAuthFailureMessage_(data) || audioAuthFailureMessage_(businessError)) {
+              finishLoadDiag('run', loadDiagStatusFromError(businessError), { ok: false });
+              if (isStudyAudioPrepareNetActive_()) {
+                handlePrepareAuthFail_(generation, data);
+              } else if (generation === audioFetch.generation) {
+                markAudioPrefetchAuthStopped_();
+              }
+              done();
+              return;
+            }
+            if (startPolicy && businessError &&
+                attemptIndex + 1 < AUDIO_FETCH_MAX_ATTEMPTS &&
+                typeof isTransientAudioBusinessError === 'function' &&
+                isTransientAudioBusinessError(businessError)) {
+              delayStartPrepareRetry_(attemptIndex, function() {
+                runGuideDrive_(attemptIndex + 1);
+              });
+              return;
+            }
+            finishLoadDiag('run', 'miss', { ok: false });
+            audioPrefetch.failStreak = 0;
+            if (allowGuideTts) {
+              runGuideTts_(0);
+              return;
+            }
+            done();
+          })
+          .catch(function(error) {
+            var timedOut = attempt.timedOut();
+            attempt.clear();
+            if (generation !== audioFetch.generation) {
+              done();
+              return;
+            }
+            if (canRetryStartPrepareAttempt_(attemptIndex, error, timedOut, signal)) {
+              delayStartPrepareRetry_(attemptIndex, function() {
+                runGuideDrive_(attemptIndex + 1);
+              });
+              return;
+            }
+            // 先読み打ち切りは親 signal を abort するため、中止判定より先に失敗記録する
+            if (timedOut) {
+              finishLoadDiag('run', 'timeout', { ok: false });
+              if (!startPolicy) {
+                noteAudioPrefetchFailure_();
+              } else {
+                runGuideTts_(0);
+                return;
+              }
+              done();
+              return;
+            }
+            if ((signal && signal.aborted) || isAbortError(error)) {
+              done(!!requeueInterruptedPrepareJob_(job));
+              return;
+            }
+            finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
+            if (audioAuthFailureMessage_(error)) {
+              if (isStudyAudioPrepareNetActive_()) {
+                handlePrepareAuthFail_(generation, error);
+              } else if (generation === audioFetch.generation) {
+                markAudioPrefetchAuthStopped_();
+              }
+              done();
+              return;
+            }
+            if (!startPolicy) {
+              noteAudioPrefetchFailure_();
+            }
+            if (startPolicy) {
+              runGuideTts_(0);
+              return;
+            }
+            done();
+          });
+      }
+
+      if (englishGuide) {
+        runGuideTts_(0);
+        return;
+      }
+      runGuideDrive_(0);
     }, function() {
-      markAudioPrefetchAuthStopped_();
+      if (isStudyAudioPrepareNetActive_()) {
+        handlePrepareAuthFail_(generation);
+      } else {
+        finishPrepareAuthFail_(generation);
+      }
       done();
     });
   });
@@ -5041,60 +5566,98 @@ function prefetchOneCategoryEnd_(job, signal, generation, done) {
       });
       return;
     }
+    if (!isAudioDownloadEnabled()) {
+      done();
+      return;
+    }
     ensureFreshGoogleAuthToken(function() {
       if (generation !== audioFetch.generation) {
         done();
         return;
       }
-      beginLoadDiag('run', '先読み', 1, {
-        status: 'TTS',
-        queueWait: audioFetch.prefetchQueue.length
-      });
-      var timedOut = false;
-      var timeoutId = setTimeout(function() {
-        timedOut = true;
-        try {
-          if (signal && typeof signal.throwIfAborted !== 'function' && audioFetch.abort) {
-            audioFetch.abort.abort();
-          } else if (audioFetch.abort) {
-            audioFetch.abort.abort();
-          }
-        } catch (eAbort) {
-          // ignore
-        }
-      }, AUDIO_PREFETCH_TIMEOUT_MS);
+      if (!isAudioDownloadEnabled()) {
+        done();
+        return;
+      }
+      var startPolicy = isStartPrepareNetPolicy_();
 
-      synthesizeTtsAudioContent_(job.text, job.voice, job.speed, signal)
-        .then(function(audioContent) {
-          if (timedOut) {
-            throw new Error('タイムアウト');
-          }
-          clearTimeout(timeoutId);
-          if (generation !== audioFetch.generation) {
-            done();
-            return;
-          }
-          saveAudioToCache(job.text, audioContent, job.voice, job.speed);
-          finishLoadDiag('run', 'OK', { ok: true, bytes: String(audioContent).length });
-          audioPrefetch.failStreak = 0;
+      function runEndTts_(attemptIndex) {
+        if (generation !== audioFetch.generation) {
           done();
-        })
-        .catch(function(error) {
-          clearTimeout(timeoutId);
-          if (generation !== audioFetch.generation || isAbortError(error)) {
-            if (timedOut) {
-              finishLoadDiag('run', 'timeout', { ok: false });
+          return;
+        }
+        beginLoadDiag('run', startPolicy ? '準備' : '先読み', startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1, {
+          status: 'TTS',
+          attempt: attemptIndex,
+          maxAttempts: startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1,
+          queueWait: audioFetch.prefetchQueue.length
+        });
+        var attempt = beginAudioPrepareAttempt_(signal);
+        synthesizeTtsAudioContent_(job.text, job.voice, job.speed, attempt.signal)
+          .then(function(audioContent) {
+            if (attempt.timedOut()) {
+              throw new Error('タイムアウト');
+            }
+            attempt.clear();
+            if (generation !== audioFetch.generation) {
+              done();
+              return;
+            }
+            saveAudioToCache(job.text, audioContent, job.voice, job.speed);
+            finishLoadDiag('run', 'OK', { ok: true, bytes: String(audioContent).length });
+            audioPrefetch.failStreak = 0;
+            done();
+          })
+          .catch(function(error) {
+            var timedOut = attempt.timedOut();
+            attempt.clear();
+            if (generation !== audioFetch.generation) {
+              done();
+              return;
+            }
+            if (canRetryStartPrepareAttempt_(attemptIndex, error, timedOut, signal)) {
+              delayStartPrepareRetry_(attemptIndex, function() {
+                runEndTts_(attemptIndex + 1);
+              });
+              return;
+            }
+            if (isAbortError(error) || timedOut) {
+              var endRequeued = false;
+              if (timedOut) {
+                finishLoadDiag('run', 'timeout', { ok: false });
+                if (!startPolicy) {
+                  noteAudioPrefetchFailure_();
+                }
+              } else {
+                endRequeued = requeueInterruptedPrepareJob_(job);
+              }
+              done(endRequeued);
+              return;
+            }
+            finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
+            if (audioAuthFailureMessage_(error)) {
+              if (isStudyAudioPrepareNetActive_()) {
+                handlePrepareAuthFail_(generation, error);
+              } else if (generation === audioFetch.generation) {
+                markAudioPrefetchAuthStopped_();
+              }
+              done();
+              return;
+            }
+            if (!startPolicy) {
               noteAudioPrefetchFailure_();
             }
             done();
-            return;
-          }
-          finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
-          noteAudioPrefetchFailure_();
-          done();
-        });
+          });
+      }
+
+      runEndTts_(0);
     }, function() {
-      markAudioPrefetchAuthStopped_();
+      if (isStudyAudioPrepareNetActive_()) {
+        handlePrepareAuthFail_(generation);
+      } else {
+        finishPrepareAuthFail_(generation);
+      }
       done();
     });
   });
@@ -5132,7 +5695,7 @@ function pushStudyAudioPrepareJob_(job) {
   if (!job || !job.idbId) {
     return 0;
   }
-  if (audioStock.idbIds && audioStock.idbIds[job.idbId]) {
+  if (isIdbJobCurrent_(job)) {
     return 0;
   }
   if (getCachedAudio(job.text, job.voice, job.speed)) {
@@ -5234,9 +5797,9 @@ function enqueueStudyItemAudioPrepare(item, options) {
   var fields = options.fields && options.fields.length
     ? options.fields.slice()
     : ['question', 'answer'];
-  // Drive ファイル名は列基準。入替えONでも Q列／A列の本文で準備する
-  var qVoice = getAudioVoice(isSwapQAEnabled() ? 'answer' : 'question');
-  var aVoice = getAudioVoice(isSwapQAEnabled() ? 'question' : 'answer');
+  // Drive ファイル名は列基準。Q列／A列の本文で準備する
+  var qVoice = getAudioVoice('question');
+  var aVoice = getAudioVoice('answer');
   var speed = AUDIO_SPEED_FIXED;
   for (var i = 0; i < fields.length; i++) {
     var sheetField = fields[i] === 'answer' ? 'answer' : 'question';
@@ -5548,8 +6111,8 @@ function getStudyItemMissingAudioFields(item, options) {
   if (!item || item.id == null) {
     return missing;
   }
-  var qVoice = getAudioVoice(isSwapQAEnabled() ? 'answer' : 'question');
-  var aVoice = getAudioVoice(isSwapQAEnabled() ? 'question' : 'answer');
+  var qVoice = getAudioVoice('question');
+  var aVoice = getAudioVoice('answer');
   var speed = AUDIO_SPEED_FIXED;
   var fields = [
     { field: 'question', text: item.question, voice: qVoice },
@@ -5651,82 +6214,202 @@ function ensureStudyItemFieldAudio_(job, signal, generation, done) {
         requeueAndFinish();
         return;
       }
-      beginLoadDiag('run', '準備', 1, {
-        status: '取得中',
-        queueWait: audioFetch.prefetchQueue.length
-      });
-      var params = new URLSearchParams();
-      params.append('action', 'getDriveAudio');
-      params.append('id', String(job.item.id));
-      params.append('categoryNo', String(resolveItemCategoryNo(job.item)));
-      params.append('no', String(job.item.no));
-      params.append('field', job.field);
-      params.append('voiceGender', job.voice);
-      params.append('speed', job.speed);
-      if (job.text) {
-        params.append('text', job.text);
-      }
-      appendAuthParams(params);
-      params.append('referer', window.location.origin || '');
+      var startPolicy = isStartPrepareNetPolicy_();
 
-      postGasJson(params, {
-        signal: signal,
-        httpErrorPrefix: 'drive fetch failed: '
-      })
-        .then(function(data) {
-          if (generation !== audioFetch.generation) {
-            finish();
-            return;
-          }
-          if (data && data.success && data.found && data.audioContent) {
-            saveAudioToCache(job.text, data.audioContent, job.voice, job.speed);
+      function runFieldTts_(attemptIndex) {
+        if (generation !== audioFetch.generation) {
+          finish();
+          return;
+        }
+        beginLoadDiag('run', '準備', startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1, {
+          status: 'TTS',
+          attempt: attemptIndex,
+          maxAttempts: startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1,
+          queueWait: audioFetch.prefetchQueue.length
+        });
+        var attempt = startPolicy ? beginAudioPrepareAttempt_(signal) : null;
+        var ttsSignal = attempt ? attempt.signal : signal;
+        synthesizeTtsAudioContent_(job.text, job.voice, job.speed, ttsSignal)
+          .then(function(audioContent) {
+            if (attempt && attempt.timedOut()) {
+              throw new Error('タイムアウト');
+            }
+            if (attempt) {
+              attempt.clear();
+            }
+            if (generation !== audioFetch.generation) {
+              finish();
+              return;
+            }
+            saveAudioToCache(job.text, audioContent, job.voice, job.speed);
+            saveDriveAudioAsync(
+              job.item,
+              job.field,
+              job.voice,
+              job.speed,
+              audioContent
+            );
             finishLoadDiag('run', 'OK', {
               ok: true,
-              bytes: String(data.audioContent).length
+              bytes: String(audioContent).length
             });
             finish();
-            return;
-          }
-          updateLoadDiag('run', { phase: 'TTS', status: '取得中' });
-          return synthesizeTtsAudioContent_(job.text, job.voice, job.speed, signal)
-            .then(function(audioContent) {
-              if (generation !== audioFetch.generation) {
-                finish();
+          })
+          .catch(function(error) {
+            var timedOut = attempt ? attempt.timedOut() : false;
+            if (attempt) {
+              attempt.clear();
+            }
+            if (generation !== audioFetch.generation) {
+              finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
+              finish();
+              return;
+            }
+            if (canRetryStartPrepareAttempt_(attemptIndex, error, timedOut, signal)) {
+              delayStartPrepareRetry_(attemptIndex, function() {
+                runFieldTts_(attemptIndex + 1);
+              });
+              return;
+            }
+            if (isAbortError(error) && !(signal && signal.aborted) && !timedOut) {
+              finishLoadDiag('run', 'abort', { ok: false });
+              requeueAndFinish();
+              return;
+            }
+            if (isAbortError(error) && signal && signal.aborted) {
+              finishLoadDiag('run', 'abort', { ok: false });
+              requeueAndFinish();
+              return;
+            }
+            finishLoadDiag('run', timedOut ? 'timeout' : loadDiagStatusFromError(error), { ok: false });
+            if (audioAuthFailureMessage_(error)) {
+              handlePrepareAuthFail_(generation, error);
+              finish();
+              return;
+            }
+            console.warn('study audio prepare failed:', error);
+            finish();
+          });
+      }
+
+      function runFieldDrive_(attemptIndex) {
+        if (generation !== audioFetch.generation) {
+          finish();
+          return;
+        }
+        beginLoadDiag('run', '準備', startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1, {
+          status: '取得中',
+          attempt: attemptIndex,
+          maxAttempts: startPolicy ? AUDIO_FETCH_MAX_ATTEMPTS : 1,
+          queueWait: audioFetch.prefetchQueue.length
+        });
+        var attempt = startPolicy ? beginAudioPrepareAttempt_(signal) : null;
+        var driveSignal = attempt ? attempt.signal : signal;
+        var params = new URLSearchParams();
+        params.append('action', 'getDriveAudio');
+        params.append('id', String(job.item.id));
+        params.append('categoryNo', String(resolveItemCategoryNo(job.item)));
+        params.append('no', String(job.item.no));
+        params.append('field', job.field);
+        params.append('voiceGender', job.voice);
+        params.append('speed', job.speed);
+        if (job.text) {
+          params.append('text', job.text);
+        }
+        appendAuthParams(params);
+        params.append('referer', window.location.origin || '');
+
+        postGasJson(params, {
+          signal: driveSignal,
+          httpErrorPrefix: 'drive fetch failed: '
+        })
+          .then(function(data) {
+            if (attempt && attempt.timedOut()) {
+              throw new Error('タイムアウト');
+            }
+            if (attempt) {
+              attempt.clear();
+            }
+            if (generation !== audioFetch.generation) {
+              finish();
+              return;
+            }
+            if (data && data.success && data.found && data.audioContent) {
+              saveAudioToCache(job.text, data.audioContent, job.voice, job.speed);
+              finishLoadDiag('run', 'OK', {
+                ok: true,
+                bytes: String(data.audioContent).length
+              });
+              finish();
+              return;
+            }
+            var businessError = (data && data.error) ? String(data.error) : '';
+            if (audioAuthFailureMessage_(data) || audioAuthFailureMessage_(businessError)) {
+              finishLoadDiag('run', loadDiagStatusFromError(businessError), { ok: false });
+              handlePrepareAuthFail_(generation, data);
+              finish();
+              return;
+            }
+            if (startPolicy && businessError &&
+                attemptIndex + 1 < AUDIO_FETCH_MAX_ATTEMPTS &&
+                typeof isTransientAudioBusinessError === 'function' &&
+                isTransientAudioBusinessError(businessError)) {
+              delayStartPrepareRetry_(attemptIndex, function() {
+                runFieldDrive_(attemptIndex + 1);
+              });
+              return;
+            }
+            updateLoadDiag('run', { phase: 'TTS', status: '取得中' });
+            runFieldTts_(0);
+          })
+          .catch(function(error) {
+            var timedOut = attempt ? attempt.timedOut() : false;
+            if (attempt) {
+              attempt.clear();
+            }
+            if (generation !== audioFetch.generation) {
+              finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
+              finish();
+              return;
+            }
+            if (canRetryStartPrepareAttempt_(attemptIndex, error, timedOut, signal)) {
+              delayStartPrepareRetry_(attemptIndex, function() {
+                runFieldDrive_(attemptIndex + 1);
+              });
+              return;
+            }
+            if (isAbortError(error)) {
+              finishLoadDiag('run', timedOut ? 'timeout' : 'abort', { ok: false });
+              if (!timedOut) {
+                requeueAndFinish();
                 return;
               }
-              saveAudioToCache(job.text, audioContent, job.voice, job.speed);
-              return saveDriveAudioAsync(
-                job.item,
-                job.field,
-                job.voice,
-                job.speed,
-                audioContent
-              ).then(function() {
-                finishLoadDiag('run', 'OK', {
-                  ok: true,
-                  bytes: String(audioContent).length
-                });
-                finish();
-              });
-            });
-        })
-        .catch(function(error) {
-          if (generation !== audioFetch.generation) {
+              if (startPolicy) {
+                runFieldTts_(0);
+                return;
+              }
+              finish();
+              return;
+            }
+            if (audioAuthFailureMessage_(error)) {
+              finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
+              handlePrepareAuthFail_(generation, error);
+              finish();
+              return;
+            }
+            if (startPolicy) {
+              runFieldTts_(0);
+              return;
+            }
             finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
+            console.warn('study audio prepare failed:', error);
             finish();
-            return;
-          }
-          if (isAbortError(error)) {
-            // 本問再生や追加待ちで中断：キューに戻して再開を待つ
-            finishLoadDiag('run', 'abort', { ok: false });
-            requeueAndFinish();
-            return;
-          }
-          finishLoadDiag('run', loadDiagStatusFromError(error), { ok: false });
-          console.warn('study audio prepare failed:', error);
-          finish();
-        });
+          });
+      }
+
+      runFieldDrive_(0);
     }, function() {
+      handlePrepareAuthFail_(generation);
       finish();
     });
   });
@@ -5836,7 +6519,13 @@ var categoryAnnounce = {
   completionReplayCategoryNo: null,
   // 再生中の種別（開始案内割り込み判定用）
   playKind: null, // 'guide' | 'end' | 'index' | null
-  playing: false // 取得待ち〜再生完了まで true（タップロック用）
+  netFetching: false, // 開始／終了／設問番号の Drive／TTS 取得中
+  playing: false, // 取得待ち〜再生完了まで true（一時停止中も含む）
+  userPaused: false, // 本文1タップの意図的一時停止
+  sourceAudioData: null, // 再生中案内の audioData（無音解析用）
+  pendingSeekMediaSec: null, // 再生開始直後にシークするメディア秒
+  lastPlay: null, // 直前の playCategoryPhrase_ 引数。待ちの聞き直し用
+  endedReplay: null // 自然終了直後の聞き直し { kind, categoryNo, duration, playbackRate, silenceRegions, sourceAudioData }
 };
 
 /**
@@ -5891,7 +6580,7 @@ function isEnglishCategoryGuidePhrase_(phrase) {
 
 /**
  * 開始案内／設問番号用の問数（カテゴリ全問。再開・List選択の残り件数は使わない）
- * getItemsForCategoryFromLocal／getCycleItemsForCategory は音声OFF時の
+ * getItemsForCategoryFromLocal は音声OFF時の
  * filterItemsForAudioDownloadMode → セット完成判定 → 本関数へ戻るため使わない
  * @param {Object|null} cat
  * @returns {number}
@@ -5905,10 +6594,6 @@ function countQuestionsForCategoryAnnounce_(cat) {
     ? getCategoryStudyItemsSorted_(cat.no)
     : [];
   if (raw.length > 0) {
-    if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod() &&
-        typeof filterCycleStudyItems === 'function') {
-      return filterCycleStudyItems(raw).length;
-    }
     return raw.length;
   }
   var n = Number(cat.count);
@@ -5928,11 +6613,6 @@ function resolveQuestionIndexAnnouncePosition_(cat) {
   var raw = (cat && typeof getCategoryStudyItemsSorted_ === 'function')
     ? getCategoryStudyItemsSorted_(cat.no)
     : [];
-  if (raw.length > 0 &&
-      typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod() &&
-      typeof filterCycleStudyItems === 'function') {
-    raw = filterCycleStudyItems(raw);
-  }
   var index1 = 0;
   if (item && item.id != null && raw.length) {
     var i;
@@ -6110,7 +6790,8 @@ function playQuestionIndexAnnounceThen_(options) {
       options.onSettled();
     }
   }
-  if (!text || categoryCatalog.no == null || categoryCatalog.no === '' ||
+  if (!(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn()) ||
+      !text || categoryCatalog.no == null || categoryCatalog.no === '' ||
       typeof playCategoryPhrase_ !== 'function') {
     afterIndex();
     return;
@@ -6159,6 +6840,326 @@ function releaseCategoryAnnounceAudio_() {
 }
 
 /**
+ * 案内の自然終了直後の聞き直し情報を残す
+ * @param {Object|null} handle
+ */
+function rememberCategoryAnnounceEndedReplay_(handle) {
+  if (!handle || typeof categoryAnnounce === 'undefined' || !categoryAnnounce) {
+    return;
+  }
+  var dur = Number(handle.duration);
+  if ((!isFinite(dur) || dur <= 0) && handle.element) {
+    dur = Number(handle.element.duration);
+  }
+  var regions = handle.silenceRegions;
+  if ((!regions || !regions.length) && handle.sourceAudioData &&
+      handle.sourceAudioData.silenceRegions) {
+    regions = handle.sourceAudioData.silenceRegions;
+  }
+  categoryAnnounce.endedReplay = {
+    kind: categoryAnnounce.playKind,
+    categoryNo: categoryAnnounce.lastPlay ? categoryAnnounce.lastPlay.categoryNo : null,
+    duration: dur,
+    playbackRate: handle.playbackRate,
+    silenceRegions: (regions && typeof regions.slice === 'function') ? regions.slice() : (regions || null),
+    sourceAudioData: handle.sourceAudioData || categoryAnnounce.sourceAudioData
+  };
+  if ((!regions || !regions.length) && categoryAnnounce.endedReplay.sourceAudioData) {
+    ensureSilenceRegionsOnHandle_({
+      sourceAudioData: categoryAnnounce.endedReplay.sourceAudioData
+    }).then(function(regs) {
+      if (!categoryAnnounce.endedReplay) {
+        return;
+      }
+      if (regs && regs.length) {
+        categoryAnnounce.endedReplay.silenceRegions =
+          typeof regs.slice === 'function' ? regs.slice() : regs;
+      }
+    });
+  }
+}
+
+/**
+ * 案内再生開始直後の保留シーク
+ * @param {Object|null} handle
+ */
+function applyPendingCategoryAnnounceSeek_(handle) {
+  var seekTo = categoryAnnounce.pendingSeekMediaSec;
+  categoryAnnounce.pendingSeekMediaSec = null;
+  if (seekTo == null || !handle || !handle.element) {
+    return;
+  }
+  var n = Number(seekTo);
+  if (!isFinite(n) || n < 0) {
+    return;
+  }
+  seekHtmlAudioHandleTo_(handle, n);
+}
+
+/**
+ * HTMLAudio ハンドルをシークして再生する（案内用。fieldPlay は触らない）
+ * @param {Object} handle
+ * @param {number} nextTime
+ * @returns {boolean}
+ */
+function seekHtmlAudioHandleTo_(handle, nextTime) {
+  if (!handle || !handle.element) {
+    return false;
+  }
+  var el = handle.element;
+  var next = Number(nextTime);
+  if (!isFinite(next) || next < 0) {
+    next = 0;
+  }
+  rememberHtmlAudioGateVolume_(el, handle);
+  try {
+    el.volume = 0;
+  } catch (errVol) {
+    // ignore
+  }
+  try {
+    el.currentTime = next;
+  } catch (err) {
+    try {
+      el.currentTime = 0;
+    } catch (err2) {
+      try {
+        el.volume = rememberHtmlAudioGateVolume_(el, handle);
+      } catch (err3) {
+        // ignore
+      }
+      return false;
+    }
+  }
+  categoryAnnounce.userPaused = false;
+  if (el.paused) {
+    var playRet = el.play();
+    if (playRet && typeof playRet.catch === 'function') {
+      playRet.catch(function() { /* ignore */ });
+    }
+  }
+  unmuteHtmlAudioAfterGate_(el, handle);
+  return true;
+}
+
+/**
+ * 案内が再生中または一時停止中か
+ * @returns {boolean}
+ */
+function isCategoryAnnounceSessionActive_() {
+  if (typeof categoryAnnounce === 'undefined' || !categoryAnnounce) {
+    return false;
+  }
+  var a = categoryAnnounce.audio;
+  return !!(a && a.element);
+}
+
+/**
+ * 案内の一時停止／再開。再開は直近の無音始まりへ戻す
+ * @returns {boolean}
+ */
+function tryTogglePauseCategoryAnnounce_() {
+  if (!isCategoryAnnounceSessionActive_()) {
+    return false;
+  }
+  var a = categoryAnnounce.audio;
+  var el = a.element;
+  if (categoryAnnounce.userPaused || el.paused) {
+    var resumeAt = getResumeAnnounceSeekTime_(a, el);
+    return seekHtmlAudioHandleTo_(a, resumeAt);
+  }
+  rememberHtmlAudioGateVolume_(el, a);
+  try {
+    el.volume = 0;
+  } catch (errVol2) {
+    // ignore
+  }
+  categoryAnnounce.userPaused = true;
+  try {
+    el.pause();
+  } catch (err) {
+    categoryAnnounce.userPaused = false;
+    try {
+      el.volume = rememberHtmlAudioGateVolume_(el, a);
+    } catch (err2) {
+      // ignore
+    }
+    return false;
+  }
+  scheduleAnnounceSilenceAnalyzeWhenIdle_(a);
+  return true;
+}
+
+/**
+ * @param {Object} handle
+ * @param {HTMLAudioElement} el
+ * @returns {number}
+ */
+function getResumeAnnounceSeekTime_(handle, el) {
+  var t = Number(el && el.currentTime);
+  if (!isFinite(t) || t < 0) {
+    t = 0;
+  }
+  var regions = handle && handle.silenceRegions;
+  if ((!regions || !regions.length) && handle && handle.sourceAudioData &&
+      handle.sourceAudioData.silenceRegions) {
+    regions = handle.sourceAudioData.silenceRegions;
+    handle.silenceRegions = regions;
+  }
+  var rate = Number(handle && handle.playbackRate);
+  if (!isFinite(rate) || rate <= 0) {
+    rate = 2;
+  }
+  if (regions && regions.length) {
+    return findPrevSilenceStart_(regions, t, rate, 1);
+  }
+  var mediaDelta = getFieldAudioRewindMediaSec_(handle);
+  return (t <= mediaDelta) ? 0 : (t - mediaDelta);
+}
+
+/**
+ * @param {Object|null} handle
+ */
+function scheduleAnnounceSilenceAnalyzeWhenIdle_(handle) {
+  if (!handle || !handle.sourceAudioData) {
+    return;
+  }
+  var ad = handle.sourceAudioData;
+  if (ad.silenceRegions) {
+    handle.silenceRegions = ad.silenceRegions;
+    return;
+  }
+  if (ad.silenceAnalyzeFailed) {
+    return;
+  }
+  ensureSilenceRegionsOnHandle_(handle);
+}
+
+/**
+ * 再生中／一時停止中の案内を無音区切りへ巻き戻す
+ * @param {number} steps
+ * @returns {boolean}
+ */
+function tryRewindPlayingCategoryAnnounce_(steps) {
+  if (!isCategoryAnnounceSessionActive_()) {
+    return false;
+  }
+  if (!(typeof steps === 'number' && isFinite(steps) && steps >= 1)) {
+    steps = (typeof FIELD_AUDIO_SILENCE_REWIND_STEPS === 'number')
+      ? FIELD_AUDIO_SILENCE_REWIND_STEPS
+      : 2;
+  }
+  var a = categoryAnnounce.audio;
+  var el = a.element;
+  var t = Number(el.currentTime);
+  if (!isFinite(t) || t < 0) {
+    t = 0;
+  }
+  var regions = a.silenceRegions;
+  if ((!regions || !regions.length) && a.sourceAudioData && a.sourceAudioData.silenceRegions) {
+    regions = a.sourceAudioData.silenceRegions;
+    a.silenceRegions = regions;
+  }
+  var rate = Number(a.playbackRate);
+  if (!isFinite(rate) || rate <= 0) {
+    rate = 2;
+  }
+  if (regions && regions.length) {
+    return seekHtmlAudioHandleTo_(
+      a,
+      findPrevSilenceStart_(regions, t, rate, steps)
+    );
+  }
+  if (a.sourceAudioData) {
+    a.sourceAudioData.silenceAnalyzeDeferred = true;
+  }
+  var mediaDelta = getFieldAudioRewindMediaSec_(a);
+  var next = (t <= mediaDelta) ? 0 : (t - mediaDelta);
+  if (steps >= 4) {
+    next = (t <= mediaDelta * 2) ? 0 : (t - mediaDelta * 2);
+  }
+  return seekHtmlAudioHandleTo_(a, next);
+}
+
+/**
+ * 待ちでの案内聞き直し。stepsFromEnd=1 は最後の区切り、2 はさらに前
+ * @param {number} stepsFromEnd
+ * @returns {boolean}
+ */
+function replayCategoryAnnounceFromWaitTap_(stepsFromEnd) {
+  var last = categoryAnnounce.lastPlay;
+  var er = categoryAnnounce.endedReplay;
+  if (!last || !last.text || last.categoryNo == null) {
+    return false;
+  }
+  if (categoryCatalog && categoryCatalog.no != null &&
+      String(last.categoryNo) !== String(categoryCatalog.no)) {
+    return false;
+  }
+  var startAt = 0;
+  var dur = er ? Number(er.duration) : 0;
+  var rate = er ? Number(er.playbackRate) : 2;
+  if (!isFinite(rate) || rate <= 0) {
+    rate = 2;
+  }
+  var steps = Number(stepsFromEnd);
+  if (!(isFinite(steps) && steps >= 1)) {
+    steps = 1;
+  }
+  if (er && er.silenceRegions && er.silenceRegions.length && isFinite(dur) && dur > 0) {
+    startAt = findPrevSilenceStart_(er.silenceRegions, dur, rate, steps);
+  } else if (isFinite(dur) && dur > 0) {
+    var mediaDelta = getFieldAudioRewindMediaSec_({
+      playbackRate: rate,
+      duration: dur
+    });
+    startAt = (dur <= mediaDelta * steps) ? 0 : (dur - mediaDelta * steps);
+  }
+  categoryAnnounce.pendingSeekMediaSec = startAt;
+  playCategoryPhrase_(last.text, last.categoryNo, {
+    kind: last.kind === 'guide' ? undefined : last.kind,
+    saveDrive: !!last.saveDrive,
+    markHeard: !!last.markHeard,
+    keepEndedReplay: true
+  });
+  return true;
+}
+
+/**
+ * 終了直後の出題／解答を、末尾から steps 個前の区切りで再生する
+ * @param {number} stepsFromEnd
+ * @returns {boolean}
+ */
+function tryReplayFieldWaitTap_(stepsFromEnd) {
+  var er = fieldPlay.endedReplay;
+  if (!er || !er.field) {
+    return false;
+  }
+  var field = er.field;
+  var dur = Number(er.duration);
+  var rate = Number(er.playbackRate);
+  if (!isFinite(rate) || rate <= 0) {
+    rate = 1;
+  }
+  var steps = Number(stepsFromEnd);
+  if (!(isFinite(steps) && steps >= 1)) {
+    steps = 1;
+  }
+  var startAt = 0;
+  if (er.silenceRegions && er.silenceRegions.length && isFinite(dur) && dur > 0) {
+    startAt = findPrevSilenceStart_(er.silenceRegions, dur, rate, steps);
+  } else if (isFinite(dur) && dur > 0) {
+    var mediaDelta = getFieldAudioRewindMediaSec_({
+      playbackRate: rate,
+      duration: dur
+    });
+    startAt = (dur <= mediaDelta * steps) ? 0 : (dur - mediaDelta * steps);
+  }
+  playFieldAudio(field, false, { seekToMediaSec: startAt });
+  return true;
+}
+
+/**
  * 案内の再生を止める。
  * keepPending: 最初の出題はまだ出さない。
  * continueStart: 止めたあと最初の出題へ進む。
@@ -6170,7 +7171,11 @@ function stopCategoryAnnounce(options) {
   options = options || {};
   categoryAnnounce.generation += 1;
   categoryAnnounce.playKind = null;
+  categoryAnnounce.netFetching = false;
   categoryAnnounce.playing = false;
+  categoryAnnounce.userPaused = false;
+  categoryAnnounce.pendingSeekMediaSec = null;
+  categoryAnnounce.sourceAudioData = null;
   releaseCategoryAnnounceAudio_();
   if (typeof audioPrefetch !== 'undefined' && audioPrefetch) {
     audioPrefetch.playBlocked = false;
@@ -6196,6 +7201,23 @@ function stopCategoryAnnounce(options) {
 }
 
 /**
+ * 音声DL OFF 時、開始案内・終了案内の進行中ネット取得を止める。
+ * 設問番号案内のその場 TTS は止めない。
+ */
+function stopCategoryGuideNetIfAudioDlOff_() {
+  if (typeof isAudioDownloadEnabled === 'function' && isAudioDownloadEnabled()) {
+    return;
+  }
+  if (!categoryAnnounce || !categoryAnnounce.netFetching) {
+    return;
+  }
+  if (categoryAnnounce.playKind === 'index') {
+    return;
+  }
+  stopCategoryAnnounce({ cancelPending: true });
+}
+
+/**
  * Mem にあるカテゴリ案内を安定キーで IdB へ書き戻す
  * @param {{categoryNo: *, text: string, voice: string, speed: string, idbId: string}} job
  * @param {function(boolean): void} [onDone]
@@ -6206,7 +7228,7 @@ function ensureCategoryGuidePersistedToIdb_(job, onDone) {
     done(false);
     return;
   }
-  if (audioStock.idbIds && audioStock.idbIds[job.idbId]) {
+  if (isCategoryGuideIdbCurrent_(job.categoryNo, job.text, job.voice, job.speed)) {
     done(true);
     return;
   }
@@ -6216,15 +7238,17 @@ function ensureCategoryGuidePersistedToIdb_(job, onDone) {
     done(false);
     return;
   }
+  var persistHash = audioData.textHash || hashText(job.text + '_' + job.voice + '_' + job.speed);
   putAudioIdbRecord({
     id: job.idbId,
     audioContent: audioData.audioContent,
     timestamp: audioData.timestamp || Date.now(),
-    textHash: audioData.textHash || hashText(job.text + '_' + job.voice + '_' + job.speed),
+    textHash: persistHash,
     byteLength: String(audioData.audioContent || '').length,
     categoryNo: job.categoryNo != null ? String(job.categoryNo) : ''
   }, function(ok) {
     if (ok) {
+      noteAudioIdbHash_(job.idbId, persistHash);
       noteCategoryGuideCached_(job.idbId);
     }
     done(ok);
@@ -6264,6 +7288,7 @@ function getCategoryGuideFromIdb_(categoryNo, text, voice, speed, onDone) {
       if (phrase) {
         audioCache[cacheKey] = audioData;
       }
+      noteAudioIdbHash_(stableId, record.textHash);
       done({ audioData: audioData, source: 'indexedDB' });
       return;
     }
@@ -6278,6 +7303,7 @@ function getCategoryGuideFromIdb_(categoryNo, text, voice, speed, onDone) {
           categoryNo: String(categoryNo)
         }, function(ok) {
           if (ok) {
+            noteAudioIdbHash_(stableId, legacy.audioData.textHash || hashText(phrase + '_' + v + '_' + sp));
             noteCategoryGuideCached_(stableId);
           }
         });
@@ -6318,6 +7344,7 @@ function rememberCategoryGuideAudio_(text, audioContent, voiceGender, speed, cat
     categoryNo: categoryNo != null ? String(categoryNo) : ''
   }, function(ok) {
     if (ok) {
+      noteAudioIdbHash_(idbId, audioData.textHash);
       noteCategoryGuideCached_(idbId);
     }
   });
@@ -6325,6 +7352,9 @@ function rememberCategoryGuideAudio_(text, audioContent, voiceGender, speed, cat
 }
 
 function saveCategoryGuideDriveAudio_(categoryNo, audioContent, voiceGender, speed, text) {
+  if (!isAudioDownloadEnabled()) {
+    return;
+  }
   if (!audioContent || !googleAuth.email || categoryNo == null || String(categoryNo) === '') {
     return;
   }
@@ -6366,6 +7396,7 @@ function startCategoryAnnouncePlayback_(audioData, gen, finish) {
   if (gen !== categoryAnnounce.generation) {
     return;
   }
+  categoryAnnounce.netFetching = false;
   kickPcmAudioContext_();
   var token = { kind: 'pending', gen: gen };
   categoryAnnounce.audio = token;
@@ -6386,6 +7417,7 @@ function startCategoryAnnouncePlayback_(audioData, gen, finish) {
         if (categoryAnnounce.audio !== htmlHandle) {
           return;
         }
+        rememberCategoryAnnounceEndedReplay_(htmlHandle);
         categoryAnnounce.audio = null;
         finish('ended');
       },
@@ -6405,6 +7437,13 @@ function startCategoryAnnouncePlayback_(audioData, gen, finish) {
       return;
     }
     categoryAnnounce.audio = htmlHandle;
+    htmlHandle.sourceAudioData = audioData;
+    htmlHandle.gateVolume = 1;
+    if (audioData && audioData.silenceRegions) {
+      htmlHandle.silenceRegions = audioData.silenceRegions;
+    }
+    categoryAnnounce.sourceAudioData = audioData;
+    applyPendingCategoryAnnounceSeek_(htmlHandle);
   } catch (eHtml) {
     if (gen !== categoryAnnounce.generation || categoryAnnounce.audio !== token) {
       return;
@@ -6421,10 +7460,25 @@ function fetchCategoryGuideFromNet_(phrase, categoryNo, voice, speed, gen, optio
   var isEndPhrase = options && options.kind === 'end';
   var isIndexPhrase = options && options.kind === 'index';
   var isBodyKeyPhrase = isEndPhrase || isIndexPhrase;
+  function abortGuideNetIfOff_() {
+    if (isIndexPhrase || isAudioDownloadEnabled()) {
+      return false;
+    }
+    if (gen !== categoryAnnounce.generation) {
+      return true;
+    }
+    finish(options.forEdit ? 'fail' : 'skip');
+    return true;
+  }
+  if (abortGuideNetIfOff_()) {
+    return;
+  }
+  categoryAnnounce.netFetching = true;
   function useContent(audioContent, fromDrive) {
     if (gen !== categoryAnnounce.generation) {
       return;
     }
+    categoryAnnounce.netFetching = false;
     if (!audioContent) {
       finish('fail');
       return;
@@ -6443,6 +7497,9 @@ function fetchCategoryGuideFromNet_(phrase, categoryNo, voice, speed, gen, optio
     startCategoryAnnouncePlayback_(audioData, gen, finish);
   }
   function tts() {
+    if (abortGuideNetIfOff_()) {
+      return;
+    }
     var params = new URLSearchParams();
     params.append('text', phrase);
     params.append('voiceGender', voice);
@@ -6511,11 +7568,27 @@ function playCategoryPhrase_(text, categoryNo, options) {
     done('skip');
     return;
   }
+  if (!options.forEdit && !options.silent &&
+      !(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
+    done('skip');
+    return;
+  }
   if (categoryAnnounce.finish || categoryAnnounce.audio || categoryAnnounce.playing) {
     stopCategoryAnnounce({ cancelPending: true });
   }
   categoryAnnounce.playKind = isEndPhrase ? 'end' : (isIndexPhrase ? 'index' : 'guide');
   categoryAnnounce.playing = !options.silent;
+  categoryAnnounce.userPaused = false;
+  categoryAnnounce.lastPlay = {
+    text: phrase,
+    categoryNo: categoryNo,
+    kind: categoryAnnounce.playKind,
+    saveDrive: !!options.saveDrive,
+    markHeard: !!options.markHeard
+  };
+  if (!options.keepEndedReplay) {
+    categoryAnnounce.endedReplay = null;
+  }
   stopCurrentAudioPlayback({
     keepCategoryAnnounce: true,
     skipButtonUpdate: true,
@@ -6578,7 +7651,9 @@ function playCategoryPhrase_(text, categoryNo, options) {
         categoryAnnounce.playKind === 'guide') {
       categoryAnnounce.playKind = null;
     }
+    categoryAnnounce.netFetching = false;
     categoryAnnounce.playing = false;
+    categoryAnnounce.userPaused = false;
     if (typeof refreshAudioLockControls_ === 'function') {
       refreshAudioLockControls_();
     }
@@ -6624,8 +7699,11 @@ function playCategoryPhrase_(text, categoryNo, options) {
         startCategoryAnnouncePlayback_(idbResult.audioData, gen, finish);
         return;
       }
-      // 設問番号・終了案内は音声DL OFF でもその場 TTS（無音スキップしない）
-      if (!isAudioDownloadEnabled() && !isBodyKeyPhrase) {
+      // 設問番号は音声DL OFF でもその場 TTS。開始案内・終了案内はネット取得せず案内する
+      if (!isAudioDownloadEnabled() && !isIndexPhrase) {
+        if (!options.silent) {
+          notifyAudioDownloadRequired_();
+        }
         finish(options.forEdit ? 'fail' : 'skip');
         return;
       }
@@ -6723,6 +7801,9 @@ function replayCategoryGuideFromWait_(forceRefresh) {
   if (!categoryAnnounce.awaitingAdvance) {
     return;
   }
+  if (!(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
+    return;
+  }
   var cat = findCatalogCategory_(categoryAnnounce.waitCategoryNo);
   var text = buildCategoryGuideText_(cat);
   if (!cat || !text) {
@@ -6756,10 +7837,20 @@ function clearCategoryGuideWait_() {
  * 完了画面の「終わり／着地タイトル」聞き直しが有効か
  * @returns {boolean}
  */
-function isCompletionAnnounceReplayActive() {
+function isCompletionAnnounceReplayUiActive() {
   return !!(typeof studyEnd !== 'undefined' && studyEnd && studyEnd.done) &&
-    !!categoryAnnounce.completionReplayKind &&
-    !(typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod());
+    !!categoryAnnounce.completionReplayKind;
+}
+
+function isCompletionAnnounceReplayActive() {
+  return isCompletionAnnounceReplayUiActive() &&
+    (typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn());
+}
+
+function clearStartGuideHeard_() {
+  if (typeof categoryAnnounce !== 'undefined' && categoryAnnounce) {
+    categoryAnnounce.heard = null;
+  }
 }
 
 /**
@@ -6777,10 +7868,6 @@ function syncCompletionAnnounceReplayUi_() {
  * @param {string|number|null|undefined} categoryNo
  */
 function setCompletionAnnounceReplay_(kind, categoryNo) {
-  if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
-    clearCompletionAnnounceReplay_();
-    return;
-  }
   if (!studyEnd || !studyEnd.done || (kind !== 'end' && kind !== 'title') ||
       categoryNo == null || String(categoryNo) === '') {
     clearCompletionAnnounceReplay_();
@@ -6807,10 +7894,6 @@ function enterCompletionEndAnnounceReplay_() {
  */
 function refreshCompletionAnnounceReplayForBrowse_() {
   if (!studyEnd || !studyEnd.done) {
-    clearCompletionAnnounceReplay_();
-    return;
-  }
-  if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
     clearCompletionAnnounceReplay_();
     return;
   }
@@ -6884,15 +7967,15 @@ function wasStartGuideFullyHeard_(cat, text) {
 }
 
 /**
- * 効果音のあと、最初の出題の前に開始案内を読む（カテゴリ毎は操作待ち）。
- * 直前に最後まで聞き終えているときは再再生も無音待ちもせず、即1問目へ。
- * 再生中の進行はロック（効果音と同様）。
+ * 効果音のあと、開始案内の行き先を表の当該行に合わせる。
+ * 両方オンかつ聞き済み：TOP は再再生せず L2 待ち。L11／L12／Retry は設問番号案内へ。
+ * どちらかオフなら開始案内も待ちもせず1問目へ。
  * @param {Object|null} cat
  * @param {function(): void} showFirst
  */
 function playCategoryGuideThen_(cat, showFirst) {
   var show = typeof showFirst === 'function' ? showFirst : function() {};
-  if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
+  if (!(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
     show();
     return;
   }
@@ -6901,10 +7984,19 @@ function playCategoryGuideThen_(cat, showFirst) {
     show();
     return;
   }
-  // 続けて2回読まない。聞き済みなら操作待ちも飛ばして1問目へ
-  if (wasStartGuideFullyHeard_(cat, text)) {
+  var path = (typeof studyEnd !== 'undefined' && studyEnd && studyEnd.startGuidePath)
+    ? studyEnd.startGuidePath
+    : 'top';
+  var heard = wasStartGuideFullyHeard_(cat, text);
+  // L11、または L12／Retry で聞き済み：開始案内は再再生せず設問番号案内へ
+  if (path === 'l11' || ((path === 'l12' || path === 'retry') && heard)) {
     categoryAnnounce.heard = null;
     show();
+    return;
+  }
+  // TOP で開始案内を聞き済み：再再生せず L2 待ち
+  if (path === 'top' && heard) {
+    enterCategoryGuideWait_(cat, show);
     return;
   }
   enterCategoryGuideWait_(cat, show);
@@ -6915,7 +8007,7 @@ function playCategoryGuideThen_(cat, showFirst) {
 }
 
 function announceLandedCategoryGuide_() {
-  if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
+  if (!(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
     return;
   }
   var cat = findCatalogCategory_(categoryCatalog.no);
@@ -6931,6 +8023,9 @@ function playTopCategoryGuideFromSingleClick_() {
   if (!screen1 || !screen1.classList.contains('active')) {
     return;
   }
+  if (!(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
+    return;
+  }
   announceLandedCategoryGuide_();
 }
 
@@ -6940,7 +8035,8 @@ function playTopCategoryGuideFromSingleClick_() {
  */
 function playCategoryEndAnnouncement_(cat, options) {
   options = options || {};
-  if (typeof isCrossCategoryQuestionMethod === 'function' && isCrossCategoryQuestionMethod()) {
+  if (!options.forEdit &&
+      !(typeof areBothReadTogglesOn === 'function' && areBothReadTogglesOn())) {
     return;
   }
   var text = buildCategoryEndText_(cat);

@@ -1,6 +1,11 @@
 // イベントリスナーの設定
 function setupEventListeners() {
   dom.categorySelect.addEventListener('change', function() {
+    if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
+      this.value = categoryCatalog.no != null ? String(categoryCatalog.no) : '';
+      syncCustomCategorySelect(this);
+      return;
+    }
     var categoryNo = this.value;
     if (categoryNo) {
       // ENDカテゴリは選択不可
@@ -39,6 +44,11 @@ function setupEventListeners() {
       if (isCategoryTransitionInProgress) {
         return;
       }
+      if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
+        this.value = categoryCatalog.no != null ? String(categoryCatalog.no) : '';
+        syncCustomCategorySelect(this);
+        return;
+      }
       var categoryNo = this.value;
       if (!categoryNo || !studyEnd.done) {
         return;
@@ -54,6 +64,13 @@ function setupEventListeners() {
         this.value = categoryCatalog.no != null ? String(categoryCatalog.no) : '';
         syncCustomCategorySelect(this);
         return;
+      }
+      studyEnd.afterL9Next = false;
+      if (typeof stopCategoryAnnounce === 'function') {
+        stopCategoryAnnounce({ cancelPending: true });
+      }
+      if (typeof clearStartGuideHeard_ === 'function') {
+        clearStartGuideHeard_();
       }
       loadCategoryDataForCompletionBrowse(categoryNo);
       if (typeof updateCategoryNameEditPencil === 'function') {
@@ -76,6 +93,17 @@ function setupEventListeners() {
   
   dom.startButton.addEventListener('click', function() {
     if (this.disabled) return;
+    if (typeof detectTapPlayState_ === 'function' && detectTapPlayState_() === 'T1') {
+      if (typeof stopCategoryAnnounce === 'function') {
+        stopCategoryAnnounce({ cancelPending: true });
+      }
+      if (typeof categoryAnnounce !== 'undefined' && categoryAnnounce) {
+        categoryAnnounce.heard = null;
+      }
+    }
+    if (typeof studyEnd !== 'undefined' && studyEnd) {
+      studyEnd.startGuidePath = 'top';
+    }
     // start のタイミングは準備の有無で分岐（準備ありは完了直前）
     startLearningAfterAudioPrepare({ playStartIfNoPrepare: true });
   });
@@ -91,8 +119,7 @@ function setupEventListeners() {
   dom.homeButton.addEventListener('click', function() {
     if (this.disabled) return;
     var options = { sfx: 'home' };
-    if (studyEnd.done && !isDurationQuestionMethod() && !isLastDateQuestionMethod() &&
-        !(typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod())) {
+    if (studyEnd.done) {
       var nextNo = nextVisibleCategoryNoAfter(studyEnd.categoryNo);
       if (nextNo != null && nextNo !== '') {
         options.advanceToCategoryNo = nextNo;
@@ -153,12 +180,15 @@ function setupEventListeners() {
     if (isAppAuthUiLocked()) {
       return;
     }
-    if (isListeningModeEnabled()) {
-      return; // リスニング練習中はON固定
-    }
     readToggle.question = !readToggle.question;
     applyReadToggleButtonUi();
     saveReadToggle('question', readToggle.question);
+    if (typeof updateFieldPlayButtons === 'function') {
+      updateFieldPlayButtons();
+    }
+    if (typeof refreshAdvanceNavControls === 'function') {
+      refreshAdvanceNavControls();
+    }
   });
   
   // 解答読みトグルボタン
@@ -168,9 +198,12 @@ function setupEventListeners() {
     }
     readToggle.answer = !readToggle.answer;
     applyReadToggleButtonUi();
-    // リスニング中の切替は一時的（OFF復帰でON前に戻す）のため保存しない
-    if (!isListeningModeEnabled()) {
-      saveReadToggle('answer', readToggle.answer);
+    saveReadToggle('answer', readToggle.answer);
+    if (typeof updateFieldPlayButtons === 'function') {
+      updateFieldPlayButtons();
+    }
+    if (typeof refreshAdvanceNavControls === 'function') {
+      refreshAdvanceNavControls();
     }
   });
   
@@ -623,11 +656,6 @@ function setupEventListeners() {
     closeVisibleCategoriesOverlay();
   });
   
-  // 出題設定のアコーディオンメニュー
-  dom.questionSettingsButton.addEventListener('click', function() {
-    toggleQuestionSettingsSubmenu();
-  });
-  
   // 速さ：0.4〜1.2（ドロップダウン。実再生＝UI×2。保管 TTS は 0.5 固定）
   var audioSpeedSelects = document.querySelectorAll('.audio-speed-select');
   audioSpeedSelects.forEach(function(select) {
@@ -640,29 +668,6 @@ function setupEventListeners() {
     });
   });
 
-  // 出題設定ボタン（入替え・リスニング）
-  var practiceSettingButtons = document.querySelectorAll('.practice-setting-button');
-  practiceSettingButtons.forEach(function(button) {
-    button.addEventListener('click', function() {
-      var setting = this.dataset.setting; // 'swapQA' または 'listeningMode'
-      var value = this.dataset.value; // 'on' または 'off'
-      setPracticeSetting(setting, value === 'on');
-    });
-  });
-  
-  // 出題方法（ラジオ）
-  var questionMethodRadios = document.querySelectorAll('input[name="questionMethod"]');
-  questionMethodRadios.forEach(function(radio) {
-    radio.addEventListener('change', function() {
-      if (!this.checked) return;
-      if (isQuestionMethodLockedOnLearningScreen()) {
-        updateQuestionMethodRadios(getQuestionMethod());
-        return;
-      }
-      setQuestionMethod(this.value);
-    });
-  });
-  
   // 背景画像を選択ボタン
   dom.selectBackgroundButton.addEventListener('click', function() {
     closeSideMenu();

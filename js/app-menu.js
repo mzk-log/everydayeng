@@ -55,8 +55,7 @@ function toggleSideMenu() {
 function getSideMenuAccordionPairs_() {
   return [
     { submenu: dom.backgroundSubmenu, button: dom.changeBackgroundButton },
-    { submenu: dom.audioSettingsSubmenu, button: dom.audioSettingsButton },
-    { submenu: dom.questionSettingsSubmenu, button: dom.questionSettingsButton }
+    { submenu: dom.audioSettingsSubmenu, button: dom.audioSettingsButton }
   ];
 }
 
@@ -122,11 +121,6 @@ function toggleBackgroundSubmenu() {
 // 音声設定サブメニューをトグル
 function toggleAudioSettingsSubmenu() {
   toggleSideMenuAccordion_(dom.audioSettingsSubmenu, dom.audioSettingsButton);
-}
-
-// 出題設定サブメニューをトグル
-function toggleQuestionSettingsSubmenu() {
-  toggleSideMenuAccordion_(dom.questionSettingsSubmenu, dom.questionSettingsButton);
 }
 
 /**

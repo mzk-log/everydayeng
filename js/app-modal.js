@@ -33,19 +33,19 @@ function showModal(item, index) {
 
 // モーダルの内容を更新
 function updateModalContent(item) {
-  // 解答側タイトルをラベルに設定（入替え対応）
+  // 解答側タイトルをラベルに設定
   var modalAnswerLabel = dom.modalAnswerLabel;
   if (modalAnswerLabel) {
     modalAnswerLabel.textContent = getEffectiveATitle(item) || '';
   }
   
-  // 出題側タイトルをラベルに設定（入替え対応）
+  // 出題側タイトルをラベルに設定
   var modalQuestionLabel = dom.modalQuestionLabel;
   if (modalQuestionLabel) {
     modalQuestionLabel.textContent = getEffectiveQTitle(item) || '';
   }
   
-  // 質問文を表示（画像対応・入替え対応）
+  // 質問文を表示（画像対応）
   var questionText = dom.modalQuestionText;
   if (questionText) {
     displayImageOrText(questionText, getEffectiveQuestion(item));
@@ -54,7 +54,7 @@ function updateModalContent(item) {
   // 学習回数・最終学習日
   updateLearningMetaDisplay(item, 'modalLearningMeta');
   
-  // 回答文を表示（画像対応・入替え対応）
+  // 回答文を表示（画像対応）
   var answerText = dom.modalAnswerText;
   if (answerText) {
     displayImageOrText(answerText, getEffectiveAnswer(item));

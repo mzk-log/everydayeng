@@ -30,7 +30,7 @@ function getSelectableCategoryNavInfo(categoryNo) {
 }
 
 /**
- * カテゴリ位置表示を更新（学習日優先・解答時間優先は非表示）
+ * カテゴリ位置表示を更新
  * @param {HTMLElement|null} indicatorEl
  * @param {string|number|null} categoryNo
  */
@@ -38,7 +38,7 @@ function updateCategoryNavIndicatorElement(indicatorEl, categoryNo) {
   if (!indicatorEl) {
     return;
   }
-  if (isCrossCategoryQuestionMethod() || categoryNo == null || categoryNo === '') {
+  if (categoryNo == null || categoryNo === '') {
     indicatorEl.textContent = '';
     indicatorEl.style.display = 'none';
     return;
@@ -118,67 +118,6 @@ function updateListNavPair(config) {
     return;
   }
 
-  if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
-    setListNavContainerVisible(config.containerId, false);
-    updateCategoryNavIndicatorElement(indicator, null);
-    prevButton.disabled = true;
-    nextButton.disabled = true;
-    return;
-  }
-
-  // 解答時間優先：7件ページ送り
-  if (isDurationQuestionMethod()) {
-    updateCategoryNavIndicatorElement(indicator, null);
-    if (studyEnd.done && studyEnd.durationSession) {
-      setListNavContainerVisible(config.containerId, true);
-      prevButton.disabled = true;
-      nextButton.disabled = false;
-      return;
-    }
-    var pageCount = getDurationModePageCount();
-    if (pageCount <= 0) {
-      setListNavContainerVisible(config.containerId, false);
-      prevButton.disabled = true;
-      nextButton.disabled = true;
-      return;
-    }
-    setListNavContainerVisible(config.containerId, true);
-    prevButton.disabled = durationMode.pageIndex <= 0;
-    // 末尾の >> は再ソート→先頭（周回）。<< は先頭で無効のまま
-    nextButton.disabled = false;
-    return;
-  }
-
-  // 学習日優先
-  if (isLastDateQuestionMethod()) {
-    updateCategoryNavIndicatorElement(indicator, null);
-    if (isLastDateNormalQuestionMethod()) {
-      if ((studyEnd.done && studyEnd.lastDateSession) || lastDateMode.needsResort) {
-        setListNavContainerVisible(config.containerId, true);
-        prevButton.disabled = true;
-        nextButton.disabled = false;
-        return;
-      }
-      var lastDatePageCount = getLastDateModePageCount();
-      if (lastDatePageCount <= 0) {
-        setListNavContainerVisible(config.containerId, false);
-        prevButton.disabled = true;
-        nextButton.disabled = true;
-        return;
-      }
-      setListNavContainerVisible(config.containerId, true);
-      prevButton.disabled = lastDateMode.pageIndex <= 0;
-      // 末尾の >> は再ソート→先頭（周回）
-      nextButton.disabled = false;
-      return;
-    }
-    // シャッフル：> で再抽選（< は無効）
-    setListNavContainerVisible(config.containerId, true);
-    prevButton.disabled = true;
-    nextButton.disabled = false;
-    return;
-  }
-
   if (!select || categoryCatalog.list.length === 0) {
     setListNavContainerVisible(config.containerId, false);
     updateCategoryNavIndicatorElement(indicator, null);
@@ -206,7 +145,9 @@ function updateListNavPair(config) {
     }
   }
 
-  if (currentIndex === -1) {
+  var prepareBusy = typeof startAudioPrepare !== 'undefined' && startAudioPrepare &&
+    startAudioPrepare.busy;
+  if (currentIndex === -1 || prepareBusy) {
     prevButton.disabled = true;
     nextButton.disabled = true;
   } else {
@@ -236,17 +177,9 @@ function updateListNavButtons() {
   });
 }
 
-// 前のカテゴリに移動（学習日優先時はページ戻し）
+// 前のカテゴリに移動
 function navigateToPreviousCategory() {
-  if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
-    return;
-  }
-  if (isDurationQuestionMethod()) {
-    navigateDurationModePage(-1);
-    return;
-  }
-  if (isLastDateQuestionMethod()) {
-    navigateLastDateModePage(-1);
+  if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
     return;
   }
   var select = dom.categorySelect;
@@ -279,17 +212,9 @@ function navigateToPreviousCategory() {
   }
 }
 
-// 次のカテゴリに移動（学習日優先時はページ送り）
+// 次のカテゴリに移動
 function navigateToNextCategory() {
-  if (typeof isCategoryCycleQuestionMethod === 'function' && isCategoryCycleQuestionMethod()) {
-    return;
-  }
-  if (isDurationQuestionMethod()) {
-    navigateDurationModePage(1);
-    return;
-  }
-  if (isLastDateQuestionMethod()) {
-    navigateLastDateModePage(1);
+  if (typeof startAudioPrepare !== 'undefined' && startAudioPrepare && startAudioPrepare.busy) {
     return;
   }
   var select = dom.categorySelect;
@@ -394,7 +319,14 @@ function updateStartButtonEnabled() {
   var spinner = dom.categoryLoadingSpinner;
   var loading = !!(spinner && spinner.style.display === 'block');
   var preparing = !!(typeof startAudioPrepare !== 'undefined' && startAudioPrepare.busy);
-  startButton.disabled = loading || preparing || isNavActionLockedByAudio();
+  var t1Guide = typeof detectTapPlayState_ === 'function' && detectTapPlayState_() === 'T1';
+  var locked = isNavActionLockedByAudio();
+  if (t1Guide && locked &&
+      !(typeof isCompletionSfxPlaying_ === 'function' && isCompletionSfxPlaying_()) &&
+      !uiSfx.clickPlaying) {
+    locked = false;
+  }
+  startButton.disabled = loading || preparing || locked;
 }
 
 // リスト表示をリセット

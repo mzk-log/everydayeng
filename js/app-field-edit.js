@@ -13,10 +13,10 @@ function resolveStorageField(displayTarget) {
     return 'note';
   }
   if (displayTarget === 'question') {
-    return isSwapQAEnabled() ? 'answer' : 'question';
+    return 'question';
   }
   if (displayTarget === 'answer') {
-    return isSwapQAEnabled() ? 'question' : 'answer';
+    return 'answer';
   }
   return displayTarget;
 }

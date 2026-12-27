@@ -24,28 +24,6 @@ function getCurrentLearningItem() {
  * 学習中に変更すべきでないサイドメニュー項目の有効／無効を更新
  */
 function updateLearningLockedSideMenuControls() {
-  var locked = isQuestionMethodLockedOnLearningScreen();
-  var item = dom.questionMethodSettingItem;
-  var radios = document.querySelectorAll('input[name="questionMethod"]');
-  var lockTitle = '学習中は出題方法を変更できません。HOMEへ戻ってから変更してください。';
-  
-  if (item) {
-    if (locked) {
-      item.classList.add('is-locked');
-      item.title = lockTitle;
-    } else {
-      item.classList.remove('is-locked');
-      item.removeAttribute('title');
-    }
-  }
-  radios.forEach(function(radio) {
-    radio.disabled = locked;
-    if (locked) {
-      radio.setAttribute('title', lockTitle);
-    } else {
-      radio.removeAttribute('title');
-    }
-  });
   updateVisibleCategoriesMenuLock();
   updateAudioDownloadMenuLock();
 }
@@ -157,6 +135,19 @@ function toggleAudioDownloadEnabled() {
     if (typeof invalidateGasAudioFetches === 'function') {
       // 先読み・準備中の Drive／TTS を止める
       invalidateGasAudioFetches();
+    }
+    var restoreL9AfterOff = !!(typeof startAudioPrepare !== 'undefined' && startAudioPrepare &&
+      startAudioPrepare.busy && startAudioPrepare.afterPrepare === 'l10');
+    if (typeof cancelStartAudioPrepare_ === 'function') {
+      cancelStartAudioPrepare_();
+    }
+    if (restoreL9AfterOff && typeof restoreL9WaitAfterPrepareFail_ === 'function') {
+      // L9 の Next 由来 L0。lost は鳴らさず準備前の待ちへ戻す
+      restoreL9WaitAfterPrepareFail_();
+    }
+    if (typeof stopCategoryGuideNetIfAudioDlOff_ === 'function') {
+      // 開始案内・終了案内の進行中ネット取得を止める（設問番号案内は残す）
+      stopCategoryGuideNetIfAudioDlOff_();
     }
   }
   var onHome = typeof isHomeScreenActive === 'function' && isHomeScreenActive();

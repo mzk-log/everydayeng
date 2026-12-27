@@ -72,24 +72,27 @@ var studyEnd = {
   done: false, // 学習が完了したかどうか
   browseStarted: false, // Next以降は true。END直後は false（メッセージ位置。Category と <<>> は出さない）
   categoryNo: null, // 直前に完了したカテゴリ（完了画面のList／中央Next/Start判定用）
-  categorySession: false, // カテゴリ毎：完了直後List（解答側表示）中
-  durationSession: false, // 解答時間優先：完了直後に今回学習分をList表示中
-  lastDateSession: false, // 学習日優先：完了直後に今回学習分をList表示中
+  categorySession: false, // カテゴリ毎：完了直後List中
   browseRequestId: 0, // 完了画面List参照の取得リクエスト世代
   iconTimer: null, // 完了メッセージアイコン表示用タイマー
   congratsCleared: false, // Next等でお祝い文言を空にしたか
   fieldsCollapsed: false, // 完了後カテゴリ切替で出題／解答／note を畳んだか
   fieldsTimer: null, // 出題ブロックフェード用タイマー
-  /** カテゴリ毎完了：本文3タップ用。{ categoryNo, item }。Start／Plus／HOME／別カテゴリEndでクリア */
+  /** カテゴリ毎完了：L8 連続3タップ用。{ categoryNo, item }。Start／Plus／HOME／別カテゴリEndでクリア */
   lastQuestionRedo: null,
-  /** 最終問やり直し時、開始案内を1回スキップ */
+  /** 最終問の解答へ戻すとき、開始案内を1回スキップ */
   skipCategoryGuideOnce: false,
-  /** 完了画面3タップ：最終問を解答フェーズから開く */
-  openLastAnswerOnce: false
+  /** 連続3タップ：最終問を解答フェーズから開く */
+  openLastAnswerOnce: false,
+  /** Start 行き先：'top' | 'l11' | 'l12' | 'retry' */
+  startGuidePath: 'top',
+  /** L9 の Next 後。true なら完了画面の Start 待ちは L11 */
+  afterL9Next: false
 };
-/** 学習中3タップ2段連鎖（先頭系のあと約1秒） */
+/** 連続3タップ（3タップのあと約2.5秒）。state は再生状態の識別子 */
 var bodyTripleChain = {
-  field: null, // 'question' | 'answer'
+  field: null, // 互換。連続3タップでは未使用
+  state: null, // 'T1' | 'L1' | 'L3' | 'L4' | 'L6' | 'L8' | 'L10' | null
   armedAt: 0
 };
 var isCategoryTransitionInProgress = false; // カテゴリ切替中か
@@ -101,9 +104,7 @@ var questionList = {
 };
 var readToggle = {
   question: false, // 出題読み ON/OFF
-  answer: false, // 解答読み ON/OFF
-  questionBeforeListening: null, // リスニングON固定前の出題読み
-  answerBeforeListening: null // リスニングON前の解答読み（OFF復帰用）
+  answer: false // 解答読み ON/OFF
 };
 var COMPLETION_SFX_URL = 'audio/pirorin.mp3';
 var UI_CLICK_SFX_URL = 'audio/buho.mp3';
@@ -140,9 +141,8 @@ var fieldPlay = {
   audio: null, // 現在再生中の PCM ハンドル
   field: null, // 再生／取得中の欄 'question' | 'answer' | null
   userPaused: false, // 本文1タップ等の意図的一時停止（busy は維持・watchdog は止める）
-  ansGate: false, // リスニング時：出題音声終了まで Ans 無効・計測待機
   resetTimer: false, // 出題読み自動再生終了後に計測をゼロリセットするか
-  skipNextQuestionAutoplay: false, // 完了3タップで解答から開くとき出題自動再生を1回スキップ
+  skipNextQuestionAutoplay: false, // 解答から開くとき出題自動再生を1回スキップ
   // 自然終了直後：busy は解除しつつ、2＝最後の文／3＝先頭から 用に欄情報を残す
   endedReplay: null, // { field, silenceRegions, playbackRate, duration } | null
   pendingSeekMediaSec: null // 次の再生開始直後にシークするメディア秒
@@ -200,28 +200,14 @@ var studyAudioPrepare = {
 var startAudioPrepare = {
   busy: false, // Start 押下後の不足音声準備中
   buttonLabel: 'START', // 準備中に退避するボタン文言
-  sessionGen: 0 // キャンセルで進め、完了後の自動 Start を破棄
+  sessionGen: 0, // キャンセルで進め、完了後の自動 Start を破棄
+  afterPrepare: '' // 'l10' なら L9 の Next 由来。OFF 中止時に L9 へ戻す
 };
 var categoryIdbProgressCache = {
   key: '',
   map: null
 };
 var isRefreshingAdvanceNavControls = false; // refreshAdvanceNavControls の再入防止
-var CROSS_CATEGORY_LIST_SIZE = 7; // カテゴリ横断モード：List表示件数
-var LAST_DATE_POOL_SIZE = 20; // 学習日優先：抽選プール件数
-var durationMode = {
-  sortedItems: [], // 解答時間優先：全件ソート結果
-  pageIndex: 0, // 解答時間優先：現在ページ（0始まり）
-  sessionItems: [], // 解答時間優先：今回学習開始時の最大7件（Plus再学習用）
-  loadRequestId: 0 // 解答時間優先：取得リクエスト世代
-};
-var lastDateMode = {
-  allItems: [], // 学習日優先：全件ソート結果（再抽選／ページ送り用）
-  sessionItems: [], // 学習日優先：今回学習開始時の最大7件（Plus再学習用）
-  loadRequestId: 0, // 学習日優先：取得リクエスト世代
-  pageIndex: 0, // 学習日優先（ノーマル）：現在ページ（0始まり）
-  needsResort: false // 学習日優先（ノーマル）：次の>で再ソートしてからページ送り
-};
 var updateMode = {
   active: false, // 更新モードかどうか
   originalText: '', // 更新前の編集対象テキスト
@@ -235,9 +221,6 @@ var voiceRec = {
   chunks: [], // 録音した音声データのチャンク
   active: false // 録音中か
 };
-
-// 出題設定（localStorageと同期。学習中の切替は次問から反映）
-var LISTENING_PLACEHOLDER_TEXT = '🔊 リスニング練習モードです';
 
 // 音声キャッシュ（メモリキャッシュ）
 var audioCache = {};
@@ -283,6 +266,7 @@ var audioDownloadDefaultApplied = false;
 /** メモリ音声キャッシュの目安上限（先読み圧迫対策。概算は Base64 文字長） */
 var MAX_AUDIO_MEM_CACHE_BYTES = 40 * 1024 * 1024;
 var AUDIO_PREFETCH_TIMEOUT_MS = 20000; // 先読み1本の打ち切り
+var AUDIO_START_PREPARE_TIMEOUT_MS = 60000; // Start準備1回の打ち切り
 var AUDIO_PREFETCH_RECHECK_MS = 30000; // 未取得が残るときの再確認
 var AUDIO_PREFETCH_FAIL_BACKOFF_MS = 10000; // 失敗後の再開（倍増の起点）
 var AUDIO_PREFETCH_FAIL_BACKOFF_MAX_MS = 60000;
@@ -310,7 +294,7 @@ var FIELD_AUDIO_SILENCE_MERGE_WALL_SEC = 0.3; // 無音同士の間隔がこれ�
 var FIELD_AUDIO_MUTE_GATE_MS = 50; // シーク／一時停止／再開前後の無音ゲート（Android ノイズ対策）
 var LEARNING_GESTURE_MOVE_PX = 12; // 本文タップをスクロールと区別
 var LEARNING_BODY_DOUBLE_TAP_MS = 300; // 本文の1／2／3タップを分ける間隔
-var LEARNING_BODY_TRIPLE_CHAIN_MS = 2500; // 先頭系3タップの2段目（1回目確定→2回目確定。出題／開始案内）
+var LEARNING_BODY_TRIPLE_CHAIN_MS = 2500; // 連続3タップ（3タップのあと、もう一度の3タップ）
 var GAS_UPDATE_MAX_ATTEMPTS = 5; // シート更新の最大試行回数（初回含む）
 var GAS_UPDATE_BASE_DELAY_MS = 700; // リトライの基本待機（指数バックオフ）
 var gasSheetUpdate = {
@@ -335,6 +319,7 @@ var audioPrefetch = {
 };
 var audioStock = {
   idbIds: {}, // 端末にある音声ID
+  idbHashes: {}, // IdB の textHash（開始案内の本文一致判定用）
   idbReady: 0, // 出題・解答フィールド単位（先読み内部）
   idbTarget: 0,
   idbBytes: 0,
@@ -564,9 +549,6 @@ var dom = {
   audioSettingsButton: document.getElementById('audioSettingsButton'),
   audioSettingsSubmenu: document.getElementById('audioSettingsSubmenu'),
   hamburgerMenuButton: document.getElementById('hamburgerMenuButton'),
-  questionMethodSettingItem: document.getElementById('questionMethodSettingItem'),
-  questionSettingsButton: document.getElementById('questionSettingsButton'),
-  questionSettingsSubmenu: document.getElementById('questionSettingsSubmenu'),
   sideMenu: document.getElementById('sideMenu'),
   sideMenuCloseButton: document.getElementById('sideMenuCloseButton'),
   googleLoginCancelButton: document.getElementById('googleLoginCancelButton'),
@@ -595,7 +577,6 @@ var dom = {
   categorySelectContainer: document.getElementById('categorySelectContainer'),
   learningCategorySectionLabel: document.getElementById('learningCategorySectionLabel'),
   learningCategorySelectContainer: document.getElementById('learningCategorySelectContainer'),
-  questionMethodModeLabel: document.getElementById('questionMethodModeLabel'),
   answerButtonContainer: document.getElementById('answerButtonContainer'),
   answerSectionLabel: document.getElementById('answerSectionLabel'),
   homeButton: document.getElementById('homeButton'),
